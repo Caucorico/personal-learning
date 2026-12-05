@@ -31,11 +31,28 @@ Copier `.env.example` dans `.env`. Renseigner la clé correspondante et déclare
 | `input_usd_per_million` | Tarif d’entrée en USD par million de tokens, sous forme de chaîne décimale |
 | `output_usd_per_million` | Tarif de sortie en USD par million de tokens, dans le même format |
 
-Voici un exemple de syntaxe avec un modèle et des tarifs **fictifs**. Utiliser les caractéristiques et les tarifs de son contrat avant d’activer des appels payants.
+### Exemple de fichier `.env` rempli
+
+Cet exemple configure l’atelier sur le port 8080, déclare un modèle par fournisseur et renseigne les accès MCP et Telegram. Les clés, les jetons et l’identifiant du chat sont fictifs. Remplace uniquement ceux des services que tu utilises et laisse les autres valeurs d’accès vides.
 
 ```dotenv
-MODEL_CATALOG='[{"provider":"openai","model":"modele-exemple","context":32000,"max_output":1024,"input_usd_per_million":"1.00","output_usd_per_million":"4.00"}]'
+APP_PORT=8080
+APP_TIMEZONE=Europe/Paris
+
+OPENAI_API_KEY=sk-proj-EXEMPLE
+ANTHROPIC_API_KEY=sk-ant-EXEMPLE
+MISTRAL_API_KEY=cle-mistral-EXEMPLE
+MODEL_CATALOG='[{"provider":"openai","model":"gpt-5.4-mini","context":400000,"max_output":2048,"input_usd_per_million":"0.75","output_usd_per_million":"4.50"},{"provider":"anthropic","model":"claude-haiku-4-5-20251001","context":200000,"max_output":2048,"input_usd_per_million":"1.00","output_usd_per_million":"5.00"},{"provider":"mistral","model":"mistral-small-2603","context":262144,"max_output":2048,"input_usd_per_million":"0.15","output_usd_per_million":"0.60"}]'
+
+# Accès MCP du Master
+MCP_TOKEN=jeton-prive-EXEMPLE-a-remplacer
+
+# Bot Telegram et conversation privée
+TELEGRAM_BOT_TOKEN=123456789:EXEMPLE-a-remplacer
+TELEGRAM_CHAT_ID=987654321
 ```
+
+Dans `MODEL_CATALOG`, garde seulement les modèles que tu veux proposer aux assistants. L’exemple limite chaque réponse à 2 048 tokens. Avant d’activer les appels payants, vérifie les tarifs applicables à ton compte. [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Claude Haiku 4.5](https://platform.claude.com/docs/en/models/haiku-4-5/overview) · [Mistral Small 4](https://docs.mistral.ai/models/mistral-small-4-0-26-03)
 
 Recréer les services avec `docker compose up -d` après toute modification de `.env`. Dans **Assistants → Master → Configurer**, sélectionner le modèle. Dans **Réglages**, fixer le montant et la période du budget partagé. OpenAI et Mistral utilisent l’API Responses et Anthropic utilise Messages. Les clés des fournisseurs sont lues côté serveur. Les outils de l’atelier s’exécutent localement. [OpenAI Responses](https://developers.openai.com/api/docs/guides/function-calling) · [Mistral Responses](https://docs.mistral.ai/inference/conversations/responses) · [Claude Messages](https://platform.claude.com/docs/en/api/messages/create)
 

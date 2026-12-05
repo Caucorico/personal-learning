@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+use Atelier\Bootstrap;
+use Atelier\Application\Workspace;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\{InputInterface,InputOption};
+use Symfony\Component\Console\Output\OutputInterface;
+
+require dirname(__DIR__).'/vendor/autoload.php';
+$app = new Bootstrap();
+$cli = new Application('Atelier personnel','0.1.0');
+$cli->add((new Command('atelier:wake'))->setDescription('Planifier le réveil de cette tranche de cinq minutes.')
+    ->setCode(static function () use ($app) {
+        $app->store->change(static function (&$s) { Workspace::wake($s,time()); });
+        return 0;
+    }));
+$cli->add((new Command('atelier:work'))->setDescription('Traiter les messages et missions.')
+    ->addOption('once',null,InputOption::VALUE_NONE,'Traiter au plus une exécution.')
+    ->setCode(static function (InputInterface $input) use ($app) {
+        $lock = fopen($app->dir.'/worker.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) {
+            throw new RuntimeException('Un worker traite déjà cet atelier.');
+        }
+        $lastPoll = 0;
+        do {
+            if ($app->telegram && time()-$lastPoll >= 5) {
+                $lastPoll = time();
+                try { $app->telegram->tick(); } catch (Throwable $e) { error_log($e->getMessage()); }
+            }
+            $worked = $app->engine->next();
+            if ($input->getOption('once')) { break; }
+            if (!$worked) { usleep(650000); }
+        } while (true);
+        return 0;
+    }));
+$cli->add((new Command('atelier:verify'))->setDescription('Tester le parcours local et les invariants dans des données temporaires.')
+    ->setCode(static function () { require dirname(__DIR__).'/tests/run.php'; return 0; }));
+exit($cli->run());

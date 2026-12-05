@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+
+namespace Atelier\Application;
+
+use DomainException;
+
+final class Budget
+{
+    public static function summary(array $s, string $agent, ?\DateTimeImmutable $from = null, ?\DateTimeImmutable $until = null): array
+    {
+        $daily = $s['settings']['period'] === 'day';
+        $start = ($from?->format('Y-m-d') ?? date($daily ? 'Y-m-d' : 'Y-m-01')).'T00:00:00';
+        $end = $until ?? (new \DateTimeImmutable($start))->modify($daily ? '+1 day' : '+1 month');
+        $endDate = $end->format('Y-m-d\TH:i:s');
+        $cost = $held = $personal = $input = $output = 0;
+        $totals = [];
+        foreach ($s['usage'] as $r) {
+            // Unresolved reservations survive period changes until their outcome is known.
+            if ($r['status'] === 'held') {
+                $held += $r['reserved'];
+            }
+            if ($r['at'] < $start || $r['at'] >= $endDate || $r['status'] !== 'recorded') {
+                continue;
+            }
+            $cost += $r['cost'];
+            $key = $r['agent'].'|'.$r['model'];
+            $totals[$key] ??= ['agent'=>$r['agent'],'model'=>$r['model'],'input'=>0,'output'=>0,'cost'=>0,'calls'=>0,'unknown_tokens'=>0];
+            foreach (['cost','input','output'] as $field) {
+                $totals[$key][$field] += $r[$field] ?? 0;
+            }
+            if (!isset($r['input'],$r['output'])) {
+                ++$totals[$key]['unknown_tokens'];
+            }
+            ++$totals[$key]['calls'];
+            if ($r['agent'] === $agent) {
+                $personal += $r['cost'];
+                $input += $r['input'] ?? 0;
+                $output += $r['output'] ?? 0;
+            }
+        }
+        $cap = $s['settings']['cap'];
+        return compact('cap','cost','held','personal','input','output','start') + [
+            'available'=>max(0,$cap-$cost-$held),'end'=>$end->format(DATE_ATOM),
+            'unit'=>'micro-USD','by_agent_model'=>array_values($totals),
+        ];
+    }
+
+    private static function charge(int $tokens, int $rate): int
+    {
+        return intdiv($tokens * $rate + 999999, 1000000);
+    }
+
+    public static function reserve(array &$s, string $agent, string $model, array $cfg, string $job): string
+    {
+        // Full model context is a conservative input bound, independent of tokenizer and prompts.
+        $maximum = self::charge($cfg['context'], $cfg['input_rate']) + self::charge($cfg['output'], $cfg['output_rate']);
+        if ($maximum > self::summary($s, $agent)['available']) {
+            throw new DomainException('Budget insuffisant pour couvrir cet appel.');
+        }
+        $id = Workspace::id();
+        $s['usage'][$id] = compact('agent','model','job') + ['at'=>date(DATE_ATOM),'status'=>'held','reserved'=>$maximum];
+        return $id;
+    }
+
+    public static function settle(array &$s, string $id, array $cfg, ?array $counts): void
+    {
+        $r = &$s['usage'][$id];
+        if ($r['status'] !== 'held') {
+            throw new DomainException('Appel déjà rapproché.');
+        }
+        if ($counts === null || !is_int($counts['input'] ?? null) || !is_int($counts['output'] ?? null)
+            || $counts['input'] < 0 || $counts['output'] < 0) {
+            $r['uncertain'] = true;
+            return;
+        }
+        $cost = self::charge($counts['input'],$cfg['input_rate']) + self::charge($counts['output'],$cfg['output_rate']);
+        $r = array_merge($r, $counts, ['cost'=>$cost,'status'=>'recorded']);
+    }
+
+    public static function reconcile(array &$s, string $id, int $cost): void
+    {
+        $r = Workspace::item($s['usage'],$id);
+        $interrupted = ($s['jobs'][$r['job']]['status'] ?? '') === 'interrupted';
+        if ($r['status'] !== 'held' || (empty($r['uncertain']) && !$interrupted)) {
+            throw new DomainException('Seuls les appels à l’issue inconnue peuvent être rapprochés.');
+        }
+        $s['usage'][$id] = array_merge($r,['cost'=>$cost,'status'=>'recorded','reconciled'=>true]);
+        Workspace::event($s,'budget','Dépense rapprochée manuellement',$r['agent']);
+    }
+}

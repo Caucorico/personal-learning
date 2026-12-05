@@ -1,0 +1,68 @@
+# Atelier personnel
+
+Application personnelle en PHP sous Docker. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
+
+## Premier lancement
+
+Depuis ce dossier, Docker Compose démarre l’interface, le worker et le cron avec la commande suivante.
+
+```sh
+docker compose up -d --build
+```
+
+Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le plafond initial de **0 USD** permettent de découvrir l’application sans clé API. Envoie un message dans **Aujourd’hui**. Il apparaît dans le salon Général, le worker consulte l’agenda avec un outil et la réponse arrive dans ce même salon. Le simulateur sait effectuer cette démonstration et terminer un réveil silencieusement. Pour discuter librement et confier des missions autonomes au Master, configure un modèle distant.
+
+- **Projets** donne accès aux 365 leçons du parcours électronique, à leurs activités et consignes d’origine. Tu peux créer un projet libre ou consigner plusieurs séances sur la même leçon. Les dates pédagogiques du fichier source ne créent aucun rendez-vous dans ton agenda.
+- **Agenda** permet de fixer un créneau ponctuel, quotidien ou hebdomadaire et de reporter une occurrence.
+- **Assistants** permet de nommer chaque IA, de préciser son rôle et de changer son fournisseur et son modèle. Dans **Réglages**, choisis le modèle à attribuer aux nouveaux assistants et les préférences persistantes.
+- **Salons** regroupe tes conversations avec les assistants. Une mission a son propre salon. Les agents disposent aussi d’un fil interne et peuvent conserver un document détaillé avec ses sources. Le Master reçoit le bilan et une référence. Les documents rattachés à un projet sont consultables depuis sa fiche.
+- **Activité** affiche le journal, les tokens, la dépense estimée, les réservations et le contexte du Master.
+
+## Activer un fournisseur
+
+Copier `.env.example` dans `.env`. Renseigner la clé correspondante et déclarer les modèles autorisés dans `MODEL_CATALOG`, sous forme d’un tableau JSON sur une seule ligne. Chaque entrée utilise les propriétés suivantes.
+
+| Propriété | Valeur |
+|---|---|
+| `provider` | `openai`, `anthropic` ou `mistral` |
+| `model` | Identifiant du modèle accessible avec ta clé |
+| `context` | Taille réelle maximale de la fenêtre du modèle, en tokens |
+| `max_output` | Limite de sortie à envoyer à l’API à chaque appel |
+| `input_usd_per_million` | Tarif d’entrée en USD par million de tokens, sous forme de chaîne décimale |
+| `output_usd_per_million` | Tarif de sortie en USD par million de tokens, dans le même format |
+
+Voici un exemple de syntaxe avec un modèle et des tarifs **fictifs**. Utiliser les caractéristiques et les tarifs de son contrat avant d’activer des appels payants.
+
+```dotenv
+MODEL_CATALOG='[{"provider":"openai","model":"modele-exemple","context":32000,"max_output":1024,"input_usd_per_million":"1.00","output_usd_per_million":"4.00"}]'
+```
+
+Recréer les services avec `docker compose up -d` après toute modification de `.env`. Dans **Assistants → Master → Configurer**, sélectionner le modèle. Dans **Réglages**, fixer le montant et la période du budget partagé. OpenAI et Mistral utilisent l’API Responses et Anthropic utilise Messages. Les clés des fournisseurs sont lues côté serveur. Les outils de l’atelier s’exécutent localement. [OpenAI Responses](https://developers.openai.com/api/docs/guides/function-calling) · [Mistral Responses](https://docs.mistral.ai/inference/conversations/responses) · [Claude Messages](https://platform.claude.com/docs/en/api/messages/create)
+
+## Budget et réveils
+
+Le service cron programme un réveil par tranche de cinq minutes. Le worker traite également les messages web, les réponses Telegram et les retours des assistants. Un réveil peut se terminer au premier appel sans publication. Le Master a accès au solde et peut consulter `get_usage`.
+
+Avant chaque appel distant, le backend réserve un montant en microdollars entiers sur le budget commun. Avec ce premier calcul conservateur, la réservation d’entrée utilise **la fenêtre complète déclarée**. La sortie utilise `max_output`. Un appel court peut donc être bloqué si ce montant dépasse le solde. Pour que le plafond local couvre les frais de ton compte, la fenêtre et les tarifs déclarés doivent couvrir le modèle et ses catégories facturables. Le rapprochement automatique utilise les compteurs d’entrée et de sortie retournés par l’API. Les éventuelles remises de cache ne sont pas déduites. Le tableau de bord présente un coût estimé.
+
+Si le fournisseur laisse l’issue d’un appel incertaine, la réservation reste active. Après vérification dans le compte fournisseur, tu peux la rapprocher dans **Activité** en saisissant le montant confirmé. Les totaux sont attribués au modèle utilisé lors de l’appel. La jauge de contexte concerne la requête préparée et sa marge pour la réponse.
+
+## Connexions facultatives
+
+**MCP.** L’endpoint HTTP local est `http://127.0.0.1:8080/mcp`. Utiliser un jeton Bearer. Dans **Assistants → Clé MCP**, générer une clé correspondant à l’identité de l’agent. Sa régénération remplace la précédente. La variable `MCP_TOKEN` peut aussi définir une clé pour le Master. L’adaptateur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC, en transport HTTP sans état. Il négocie notamment la révision `2025-11-25`. Les clients externes peuvent appeler les outils autorisés pour leur rôle. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+**Telegram.** Renseigner `TELEGRAM_BOT_TOKEN` et l’identifiant du chat privé dans `TELEGRAM_CHAT_ID`, ouvrir la conversation avec le bot, puis recréer les services. Le worker lit les messages de ce chat par polling et les relie au Master. L’outil `send_message` permet au Master de choisir librement le texte à envoyer. Dans le cas d’une proposition d’agenda, les outils de publication acceptent aussi l’identifiant du créneau et l’heure de son occurrence pour reconnaître une proposition déjà envoyée. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+## Stockage et vérifications
+
+Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique, la file de travail et les réservations afin qu’une opération soit enregistrée en une seule fois. Le programme électronique source est lu à la demande. Les services web et worker utilisent les composants Symfony HttpFoundation et Console. L’interface de cette version est destinée à un usage personnel en boucle locale.
+
+```sh
+docker compose run --rm --no-deps backend php bin/console atelier:verify
+docker compose ps
+docker compose logs -f worker cron
+```
+
+La commande de vérification utilise des données temporaires, des modèles simulés et un serveur HTTP éphémère. Elle couvre notamment une mission déléguée, le budget partagé, les échanges MCP et le trajet d’un message du navigateur au worker.
+
+Pour arrêter l’application en conservant les données, utiliser `docker compose down`.

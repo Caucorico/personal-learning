@@ -1,0 +1,8 @@
+/.env
+/.env.*
+!/.env.example
+/vendor/
+/var/
+state.json
+state.lock
+worker.lock

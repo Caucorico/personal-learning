@@ -1,0 +1,8 @@
+{
+    "name": "atelier/atelier-personnel",
+    "description": "Projets personnels, assistants et agenda",
+    "type": "project",
+    "require": {"php": "^8.2", "symfony/console": "^7.4", "symfony/http-foundation": "^7.4"},
+    "autoload": {"psr-4": {"Atelier\\": "src/"}},
+    "scripts": {"test:ci": "@php tests/run.php"}
+}

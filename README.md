@@ -44,7 +44,7 @@ ANTHROPIC_API_KEY=sk-ant-EXEMPLE
 MISTRAL_API_KEY=cle-mistral-EXEMPLE
 MODEL_CATALOG='[{"provider":"openai","model":"gpt-5.4-mini","context":400000,"max_output":2048,"input_usd_per_million":"0.75","output_usd_per_million":"4.50"},{"provider":"anthropic","model":"claude-haiku-4-5-20251001","context":200000,"max_output":2048,"input_usd_per_million":"1.00","output_usd_per_million":"5.00"},{"provider":"mistral","model":"mistral-small-2603","context":262144,"max_output":2048,"input_usd_per_million":"0.15","output_usd_per_million":"0.60"}]'
 
-# Accès MCP du Master
+# Facultatif. Permet à un client MCP externe d’utiliser les outils du Master.
 MCP_TOKEN=jeton-prive-EXEMPLE-a-remplacer
 
 # Bot Telegram et conversation privée
@@ -66,7 +66,15 @@ Si le fournisseur laisse l’issue d’un appel incertaine, la réservation rest
 
 ## Connexions facultatives
 
-**MCP.** L’endpoint HTTP local est `http://127.0.0.1:8080/mcp`. Utiliser un jeton Bearer. Dans **Assistants → Clé MCP**, générer une clé correspondant à l’identité de l’agent. Sa régénération remplace la précédente. La variable `MCP_TOKEN` peut aussi définir une clé pour le Master. L’adaptateur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC, en transport HTTP sans état. Il négocie notamment la révision `2025-11-25`. Les clients externes peuvent appeler les outils autorisés pour leur rôle. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+**Client MCP externe.** Tu peux laisser `MCP_TOKEN=` vide pour utiliser l’interface web et le Master lancé par le cron. L’interface locale s’ouvre sans connexion utilisateur. Quand le modèle demande à consulter l’agenda, par exemple, l’application PHP exécute l’outil et lui renvoie le résultat. Pour appeler un modèle distant, elle utilise la clé API de son fournisseur.
+
+Si tu relies un autre programme à l’atelier via `http://127.0.0.1:8080/mcp`, ce programme est un *client MCP*. Pour lui donner les droits du Master, tu peux choisir un jeton secret, le mettre dans `MCP_TOKEN` et renseigner la même valeur dans le client. À chaque requête, le client envoie le mot `Bearer` suivi d’un espace et du jeton dans l’en-tête HTTP `Authorization`. Avec la valeur fictive du fichier ci-dessus, cela donne l’en-tête suivant.
+
+```http
+Authorization: Bearer jeton-prive-EXEMPLE-a-remplacer
+```
+
+Tu peux aussi générer une clé dans **Assistants → Clé MCP** pour donner au client les droits de l’agent choisi. Régénérer cette clé remplace la précédente pour cet agent. Le serveur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC sur HTTP sans état. Il négocie notamment la révision `2025-11-25`. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
 **Telegram.** Renseigner `TELEGRAM_BOT_TOKEN` et l’identifiant du chat privé dans `TELEGRAM_CHAT_ID`, ouvrir la conversation avec le bot, puis recréer les services. Le worker lit les messages de ce chat par polling et les relie au Master. L’outil `send_message` permet au Master de choisir librement le texte à envoyer. Dans le cas d’une proposition d’agenda, les outils de publication acceptent aussi l’identifiant du créneau et l’heure de son occurrence pour reconnaître une proposition déjà envoyée. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
 

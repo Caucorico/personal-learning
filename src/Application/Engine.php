@@ -22,7 +22,7 @@ final class Engine
             foreach ($s['jobs'] as $id=>$job) {
                 if ($job['status'] === 'running') {
                     $s['jobs'][$id]['status'] = 'interrupted';
-                    Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission']);
+                    Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],['job'=>$id]);
                 }
                 if ($job['status'] === 'queued' && ($chosen === null || $job['kind'] === 'user')) {
                     $chosen = $id;
@@ -36,24 +36,37 @@ final class Engine
             }
             $s['jobs'][$chosen]['status'] = 'running';
             $job = $s['jobs'][$chosen];
-            Workspace::event($s,$job['kind'] === 'wake' ? 'réveil' : 'exécution','Début de l’exécution',$job['agent'],$job['mission']);
+            Workspace::event($s,$job['kind'] === 'wake' ? 'réveil' : 'exécution','Début de l’exécution',$job['agent'],$job['mission'],
+                ['job'=>$chosen,'trigger'=>$job['kind']]);
             return [$chosen,$job];
         });
         if (!$picked) {
             return false;
         }
         [$id,$job] = $picked;
+        $details = ['job'=>$id,'trigger'=>$job['kind']];
+        if (isset($job['origin'])) {
+            $details['channel'] = $job['origin'];
+        }
         try {
             $this->execute($id,$job);
             $status = 'done';
             $message = 'Exécution terminée';
         } catch (Throwable $e) {
             $status = 'failed';
-            $message = $e->getMessage();
+            $message = 'Échec de l’exécution';
+            $details['error'] = $e->getMessage();
+            if ($e->getCode()) {
+                $details['code'] = $e->getCode();
+            }
         }
-        $this->store->change(static function (&$s) use ($id,$job,$status,$message) {
+        $this->store->change(static function (&$s) use ($id,$job,$status,$message,$details) {
             $s['jobs'][$id]['status'] = $status;
-            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission']);
+            $context = $s['contexts'][$job['agent']] ?? [];
+            if (($context['job'] ?? null) === $id) {
+                $details['model'] = $context['model'];
+            }
+            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details);
         });
         return true;
     }
@@ -123,9 +136,9 @@ final class Engine
                     if (!isset($available[$call['name']])) {
                         throw new \DomainException('Outil indisponible pour cette conversation.');
                     }
-                    $result = $this->store->change(function (&$s) use ($call,$agent,$job) {
+                    $result = $this->store->change(function (&$s) use ($call,$agent,$job,$id) {
                         $result = $this->tools->run($s,$agent,$call['name'],$call['args']);
-                        Workspace::event($s,'outil',$call['name'],$agent,$job['mission']);
+                        Workspace::event($s,'outil',$call['name'],$agent,$job['mission'],['job'=>$id]);
                         return $result;
                     });
                     if (in_array($call['name'],['send_message','post_to_room'],true)) {
@@ -135,6 +148,9 @@ final class Engine
                     }
                 } catch (\DomainException|\TypeError $e) {
                     $result = ['error'=>$e->getMessage()];
+                    $this->store->change(static function (&$s) use ($call,$agent,$job,$id,$result) {
+                        Workspace::event($s,'erreur','Échec de l’appel d’outil',$agent,$job['mission'],['tool'=>$call['name'],'job'=>$id]+$result);
+                    });
                 }
                 $output = self::json($result);
                 $history[] = $adapter->result($call['id'],$output);

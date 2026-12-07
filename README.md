@@ -76,7 +76,15 @@ Authorization: Bearer jeton-prive-EXEMPLE-a-remplacer
 
 Tu peux aussi générer une clé dans **Assistants → Clé MCP** pour donner au client les droits de l’agent choisi. Régénérer cette clé remplace la précédente pour cet agent. Le serveur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC sur HTTP sans état. Il négocie notamment la révision `2025-11-25`. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
-**Telegram.** Renseigner `TELEGRAM_BOT_TOKEN` et l’identifiant du chat privé dans `TELEGRAM_CHAT_ID`, ouvrir la conversation avec le bot, puis recréer les services. Le worker lit les messages de ce chat par polling et les relie au Master. L’outil `send_message` permet au Master de choisir librement le texte à envoyer. Dans le cas d’une proposition d’agenda, les outils de publication acceptent aussi l’identifiant du créneau et l’heure de son occurrence pour reconnaître une proposition déjà envoyée. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+**Telegram**
+
+1. Renseigne `TELEGRAM_BOT_TOKEN` dans ton `.env` et lance `docker compose up -d`.
+2. Ouvre la discussion privée avec ton bot dans Telegram, appuie sur **Démarrer** et envoie `/id`. Le worker te répond avec l’identifiant numérique de cette conversation. Cette commande fonctionne dès que le jeton du bot est configuré, sans appel au modèle.
+3. Copie ce nombre dans `TELEGRAM_CHAT_ID` et relance `docker compose up -d` pour appliquer la configuration. Le Master peut alors recevoir tes messages et utiliser `send_message` pour t’écrire dans Telegram.
+
+Les messages reçus sur Telegram et les réponses du Master forment une conversation distincte des salons web. Dans l’atelier, la page **Telegram** permet de relire cet échange et de suivre les envois en lecture seule. `send_message` met le texte en attente pour Telegram. **Activité** indique ensuite si Telegram a accepté l’envoi ou si le worker a rencontré une erreur. Pour publier dans un salon web, le Master dispose de `post_to_room`. Les deux outils acceptent aussi l’identifiant d’un créneau et l’heure de son occurrence pour reconnaître une proposition déjà faite. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
+
+Le nom `@…` de ton bot est public. Une fois `TELEGRAM_CHAT_ID` configuré, le worker traite uniquement les messages de cette conversation privée et ignore les groupes ainsi que les autres comptes, même pour `/id`. Pendant la configuration, `/id` renvoie à chaque demandeur son propre numéro de conversation. Cette commande locale ne sollicite jamais le Master. [Fonctionnement des bots Telegram](https://core.telegram.org/bots#how-are-bots-different-from-users)
 
 ## Stockage et vérifications
 

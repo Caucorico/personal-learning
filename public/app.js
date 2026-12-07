@@ -29,7 +29,7 @@
         ...opts
     }).format(new Date(s));
     const localDate = s => s.replace('T', ' · ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
-    const route = () => (location.hash.slice(1) || 'today').split('/');
+    const route = () => (location.hash.slice(1).split('?')[0] || 'today').split('/');
     const panel = (title, body, link = '') => `<section class="panel"><div class="panelhead"><h2>${ esc(title) }</h2>${ link }</div>${ body }</section>`;
     const empty = text => `<p class="empty">${ esc(text) }</p>`;
     const anchor = (to, text) => `<a href="#${ esc(to) }">${ esc(text) }</a>`;
@@ -186,11 +186,61 @@
         return `<div class="cards">${ Object.entries(state.agents).map(([id, a]) => `<section class="panel"><div class="meta"><span class="avatar">${ esc(a.name.slice(0, 1)) }</span><h2>${ esc(a.name) }</h2></div><p>${ esc(a.role) }</p><div>${ chip(modelName(a.model)) }</div><div class="toolbar">${ btn('agent', 'Configurer', id, true) }${ btn('token', 'Clé MCP', id, true) }</div></section>`).join('') }</div>`;
     }
     let usagePeriod = 'budget';
+    const kindLabel = kind => ({mcp: 'MCP', telegram: 'Telegram'}[kind] || kind.charAt(0).toUpperCase() + kind.slice(1));
+    function eventRow(event) {
+        const details = event.details || {};
+        const fields = [
+            ['Date', date(event.at, {dateStyle:'full', timeStyle:'long'})],
+            ['Assistant', agentName(event.agent)], ['Mission', event.mission],
+            ['Exécution', details.job], ['Déclencheur', ({wake:'Réveil', user:'Message utilisateur', mission:'Mission', submit_result:'Remise de bilan', message_agent:'Échange interne'})[details.trigger] || details.trigger],
+            ['Canal', details.channel], ['Service', details.source], ['Modèle', details.model], ['Outil', details.tool], ['Code', details.code]
+        ];
+        if (event.kind === 'erreur') {
+            if (details.error && details.error !== event.text)
+                fields.push(['Événement', event.text]);
+            fields.push(['Message d’erreur', details.error || event.text]);
+        } else {
+            fields.push(['Message', event.text]);
+        }
+        const body = fields.filter(([, value]) => value != null && value !== '').map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');
+        const stamp = date(event.at, {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+        return `<details class="journal-entry" data-event-id="${esc(event.id)}"><summary>
+            <time datetime="${esc(event.at)}">${esc(stamp)}</time><span class="journal-kind${event.kind === 'erreur' ? ' journal-error' : ''}">${esc(kindLabel(event.kind))}</span>
+            <span class="journal-title">${esc(event.text)}</span><span class="journal-agent">${esc(agentName(event.agent))}</span>
+            </summary><dl>${body}</dl></details>`;
+    }
+    function eventJournal(log, query) {
+        const types = Object.fromEntries(log.kinds.map(kind => [kind, kindLabel(kind)]));
+        const agents = Object.fromEntries(Object.entries(state.agents).map(([id, agent]) => [id, agent.name]));
+        const filters = `<form id="event-filters">${select('kind','Type',{'':'Tous les types',...types},query.get('kind') || '')}
+            ${select('agent','Assistant',{'':'Tous les assistants',...agents},query.get('agent') || '')}
+            <label>Rechercher<input type="search" name="q" maxlength="250" placeholder="Message, erreur, outil…" value="${esc(query.get('q') || '')}"></label>
+            <button type="submit">Filtrer</button>${['kind','agent','q'].some(k=>query.get(k)) ? anchor('activity','Effacer les filtres') : ''}</form>`;
+        function pageLink(page, title) {
+            if (page < 1 || page > log.pages)
+                return `<span aria-disabled="true">${title}</span>`;
+            const params = new URLSearchParams(query);
+            params.set('page',page);
+            params.set('until',log.until);
+            return anchor('activity?' + params.toString(),title);
+        }
+        const latest = new URLSearchParams(query);
+        latest.delete('until');
+        latest.delete('page');
+        const recent = log.latest > log.until ? anchor('activity?' + latest.toString(),'Actualiser le journal') : '';
+        const list = log.items.length ? log.items.map(eventRow).join('') : empty('Aucun événement pour cette sélection.');
+        const pager = log.pages > 1 ? `<nav class="journal-pager" aria-label="Pagination du journal">${pageLink(log.page-1,'Précédente')}<span>Page ${log.page} sur ${log.pages}</span>${pageLink(log.page+1,'Suivante')}</nav>` : '';
+        return panel('Journal des événements', filters + recent + list + pager, `<small>${fmt.format(log.total)} événement${log.total > 1 ? 's' : ''}</small>`);
+    }
     async function activity() {
         const b = state.budget, c = state.context;
         const periods = {budget:'Période du budget',today:'Aujourd’hui',month:'Ce mois',previous:'Mois précédent',all:'Depuis le début'};
         const picker = '<select id="usage-period" aria-label="Période de consommation">'+options(periods,usagePeriod)+'</select>';
-        const totals = usagePeriod === 'budget' ? b.by_agent_model : await request('/api/usage?period='+encodeURIComponent(usagePeriod));
+        const query = new URLSearchParams(location.hash.split('?')[1]);
+        const [log, totals] = await Promise.all([
+            request('/api/events?' + query.toString()),
+            usagePeriod === 'budget' ? b.by_agent_model : request('/api/usage?period='+encodeURIComponent(usagePeriod))
+        ]);
         const usage = totals.map(x => [
             agentName(x.agent),
             x.model,
@@ -204,20 +254,24 @@
             hour: '2-digit',
             minute: '2-digit'
         })) }</small>` : empty('La première requête du Master alimentera cette estimation.');
-        return `<div class="stack"><div class="grid">${ panel('Budget de la période', spend()) }${ panel('Contexte du Master', context) }</div>${ panel('Consommation par agent', usage.length ? table([
+        return `<div class="stack"><div class="grid">${ panel('Budget de la période', spend()) }${ panel('Contexte du Master', context) }</div>${eventJournal(log,query)}${ panel('Consommation par agent', usage.length ? table([
             'Agent',
             'Modèle',
             'Appels',
             'Entrée',
             'Sortie',
             'Coût estimé'
-        ], usage) : empty('Aucun appel comptabilisé.'),picker) }${ held ? panel('Réservations en attente', held) : '' }${ panel('Journal des événements', events(state.events)) }</div>`;
+        ], usage) : empty('Aucun appel comptabilisé.'),picker) }${ held ? panel('Réservations en attente', held) : '' }</div>`;
     }
     function settings() {
         return `<div class="grid"><div class="stack">${ panel('Budget et nouveaux assistants', row('Plafond commun', usd(state.settings.cap) + ' / ' + (state.settings.period === 'day' ? 'jour' : 'mois')) + row('Modèle par défaut', modelName(state.settings.default)) + btn('settings', 'Modifier les réglages')) }${ panel('Mes préférences', Object.entries(state.profile).map(([k, v]) => row(k, v)).join('') || empty('Aucune préférence enregistrée.'), btn('preference', 'Ajouter', '', true)) }</div>${ panel('Budget disponible', spend()) }</div>`;
     }
     let generation = 0, lastTelegramContent = null;
-    async function render() {
+    function readingOrEditing() {
+        return $('#dialog').open || document.activeElement?.matches('textarea,input,select')
+            || document.querySelector('#content details[open], #event-filters[data-dirty]');
+    }
+    async function render(background = false) {
         const renderId = ++generation;
         const [page, id, sub] = route();
         const title = page === 'work' ? 'Document de mission' : pages[page] || pages.today;
@@ -259,16 +313,17 @@
                 return home();
             }
         })();
-        if (renderId !== generation)
-            return;
+        if (renderId !== generation || (background && readingOrEditing()))
+            return false;
         if (page === 'telegram' && content === lastTelegramContent)
-            return;
+            return true;
         lastTelegramContent = page === 'telegram' ? content : null;
         $('#content').innerHTML = content;
         $('#content').setAttribute('aria-busy', 'false');
         const flow = $('.flow');
         if (flow)
             flow.scrollTop = flow.scrollHeight;
+        return true;
     }
     async function refresh(force = false) {
         if (loading) {
@@ -277,16 +332,15 @@
         }
         loading = true;
         try {
-            const data = await request('/api/state');
+            const data = await request('/api/state?events=preview');
             const fingerprint = JSON.stringify({
                 ...data,
                 now: null
             });
-            const editing = $('#dialog').open || document.activeElement?.matches('textarea,input,select') || document.querySelector('#content details[open]');
             state = data;
-            if (force || !editing && (signature !== fingerprint || route()[0] === 'telegram')) {
-                signature = fingerprint;
-                await render();
+            if (force || !readingOrEditing() && (signature !== fingerprint || route()[0] === 'telegram')) {
+                if (await render(!force))
+                    signature = fingerprint;
             }
         } catch (e) {
             notify(e.message);
@@ -400,11 +454,23 @@
             $('#fields select[name=model]').innerHTML = options(modelOptions(e.target.value), '');
     });
     document.addEventListener('input', e => {
+        if (e.target.form?.id === 'event-filters')
+            e.target.form.dataset.dirty = 'true';
         if (e.target.closest('.composer'))
             drafts.set(e.target.closest('form').dataset.draft, e.target.value);
     });
     document.addEventListener('submit', async e => {
         e.preventDefault();
+        if (e.target.id === 'event-filters') {
+            const query = new URLSearchParams();
+            for (const [key, value] of new FormData(e.target)) {
+                if (value.trim())
+                    query.set(key,value.trim());
+            }
+            delete e.target.dataset.dirty;
+            location.hash = query.size ? 'activity?' + query.toString() : 'activity';
+            return;
+        }
         if (busy)
             return;
         const form = e.target;

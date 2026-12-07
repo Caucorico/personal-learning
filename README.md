@@ -16,7 +16,7 @@ Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le pla
 - **Agenda** permet de fixer un créneau ponctuel, quotidien ou hebdomadaire et de reporter une occurrence.
 - **Assistants** permet de nommer chaque IA, de préciser son rôle et de changer son fournisseur et son modèle. Dans **Réglages**, choisis le modèle à attribuer aux nouveaux assistants et les préférences persistantes.
 - **Salons** regroupe tes conversations avec les assistants. Une mission a son propre salon. Les agents disposent aussi d’un fil interne et peuvent conserver un document détaillé avec ses sources. Le Master reçoit le bilan et une référence. Les documents rattachés à un projet sont consultables depuis sa fiche.
-- **Activité** affiche le journal, les tokens, la dépense estimée, les réservations et le contexte du Master.
+- **Activité** permet de parcourir tout le journal par pages, de filtrer par type et par assistant et de rechercher un texte. Ouvre un événement pour lire son message complet, notamment en cas d’erreur. Le même écran présente les tokens, la dépense estimée, les réservations et le contexte du Master.
 
 ## Activer un fournisseur
 

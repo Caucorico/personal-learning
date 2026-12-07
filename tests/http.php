@@ -60,6 +60,17 @@ return static function (callable $check): void {
         $check(json_decode($lesson,true)['source']['titre']==='Sécurité 5 V','accès HTTP au contenu du parcours');
         [$rpc]=$http('/mcp','POST',['Authorization: Bearer http-test-only'],['jsonrpc'=>'2.0','id'=>2,'method'=>'tools/call','params'=>['name'=>'get_usage']]);
         $check(isset(json_decode($rpc,true)['result']['content'][0]['text']),'consultation du budget via HTTP MCP');
+        (new \Atelier\Bootstrap($dir))->store->change(static function (&$s) {
+            \Atelier\Application\Workspace::message($s,null,'user','Question privée Telegram');
+            \Atelier\Application\Workspace::message($s,null,'master','Réponse privée Telegram');
+        });
+        [$monitor] = $http('/api/telegram');
+        [$dashboard] = $http('/api/state');
+        [, $write] = $http('/api/telegram','POST',[],['text'=>'exemple']);
+        $rows = json_decode($monitor,true,512,JSON_THROW_ON_ERROR);
+        $check(str_contains($html,'href="#telegram"') && array_column($rows,'text') === ['Question privée Telegram','Réponse privée Telegram']
+            && $rows[1]['delivery'] === ['queued'] && !str_contains($dashboard,'privée Telegram') && str_contains($write[0],'404'),
+            'historique Telegram consultable uniquement sur la page dédiée en lecture seule');
     } finally {
         proc_terminate($process);
         proc_close($process);

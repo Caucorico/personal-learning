@@ -36,6 +36,8 @@ try {
         $response = new Response(ob_get_clean());
     } elseif ($path === '/api/state' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->snapshot($app->store->read()));
+    } elseif ($path === '/api/telegram' && $request->isMethod('GET')) {
+        $response = new JsonResponse($view->telegramMessages($app->store->read()));
     } elseif ($path === '/api/usage' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->usage($app->store->read(),(string)$request->query->get('period','month')));
     } elseif ($path === '/api/program' && $request->isMethod('GET')) {

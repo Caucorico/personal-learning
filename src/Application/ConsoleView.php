@@ -10,7 +10,7 @@ final class ConsoleView
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
     /** Only publications are returned to the browser. Mission threads and model requests stay internal. */
-    public function snapshot(array $s): array
+    public function snapshot(array $s, int $eventLimit = 200): array
     {
         $agentRows = [];
         foreach ($s['agents'] as $id=>$a) {
@@ -20,7 +20,8 @@ final class ConsoleView
             'sessions'=>array_values($s['sessions']),'progress'=>(object)Workspace::progress($s['sessions']),
             'messages'=>array_values(array_filter($s['messages'], static fn($m)=>$m['channel'] === 'web')),
             'settings'=>$s['settings'],'profile'=>(object)$s['profile'],'models'=>(object)$this->catalog->models,
-            'agenda'=>Agenda::upcoming($s['agenda']),'events'=>array_slice(array_reverse($s['events']),0,200),
+            'agenda'=>Agenda::upcoming($s['agenda']),'events'=>array_reverse(array_slice($s['events'],-$eventLimit)),
+            'eventCount'=>count($s['events']),
             'budget'=>Budget::summary($s,'master'),'context'=>$s['contexts']['master'] ?? null,
             'holds'=>$this->holds($s),'documents'=>(object)array_map(static fn($w)=>array_intersect_key($w,array_flip(['title','project','agent'])),$s['works'] ?? []),
             'timezone'=>date_default_timezone_get(),'now'=>date(DATE_ATOM),
@@ -69,6 +70,53 @@ final class ConsoleView
             default=>throw new DomainException('Période inconnue.'),
         };
         return Budget::summary($s,'master',$from,$until)['by_agent_model'];
+    }
+
+    public function events(array $s, array $query): array
+    {
+        $filters = ['kind'=>'', 'agent'=>'', 'q'=>''];
+        foreach ($filters as $key=>$default) {
+            $value = $query[$key] ?? $default;
+            if (!is_string($value) || mb_strlen($value) > 250) {
+                throw new DomainException('Filtre de journal invalide.');
+            }
+            $filters[$key] = trim($value);
+        }
+        $latest = count($s['events']);
+        $until = filter_var($query['until'] ?? $latest, FILTER_VALIDATE_INT);
+        $page = filter_var($query['page'] ?? 1, FILTER_VALIDATE_INT);
+        if ($page === false || $page < 1 || $until === false || $until < 0) {
+            throw new DomainException('Pagination du journal invalide.');
+        }
+        // Events are append-only. Keep page boundaries fixed while browsing older entries.
+        $until = min($until,$latest);
+        $matches = $kinds = [];
+        for ($i=$until-1; $i>=0; --$i) {
+            $event = $s['events'][$i];
+            $kinds[$event['kind']] = true;
+            if (($filters['kind'] !== '' && $event['kind'] !== $filters['kind'])
+                || ($filters['agent'] !== '' && $event['agent'] !== $filters['agent'])) {
+                continue;
+            }
+            if ($filters['q'] !== '') {
+                $text = $event['text']."\n".implode("\n", $event['details'] ?? []);
+                if (mb_stripos($text,$filters['q']) === false) {
+                    continue;
+                }
+            }
+            $matches[] = $i;
+        }
+        $total = count($matches);
+        $size = 15;
+        $pages = max(1,(int)ceil($total/$size));
+        $page = min($page,$pages);
+        $items = [];
+        foreach (array_slice($matches,($page-1)*$size,$size) as $index) {
+            $items[] = ['id'=>$index+1] + $s['events'][$index];
+        }
+        $kinds = array_keys($kinds);
+        sort($kinds);
+        return compact('items','total','page','pages','until','latest','kinds');
     }
 
     public function act(array &$s, string $action, array $a): mixed

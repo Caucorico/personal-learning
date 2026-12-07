@@ -35,7 +35,9 @@ try {
         require dirname(__DIR__).'/templates/atelier.php';
         $response = new Response(ob_get_clean());
     } elseif ($path === '/api/state' && $request->isMethod('GET')) {
-        $response = new JsonResponse($view->snapshot($app->store->read()));
+        $response = new JsonResponse($view->snapshot($app->store->read(),$request->query->get('events') === 'preview' ? 4 : 200));
+    } elseif ($path === '/api/events' && $request->isMethod('GET')) {
+        $response = new JsonResponse($view->events($app->store->read(),$request->query->all()));
     } elseif ($path === '/api/telegram' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->telegramMessages($app->store->read()));
     } elseif ($path === '/api/usage' && $request->isMethod('GET')) {

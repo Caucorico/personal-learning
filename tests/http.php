@@ -71,6 +71,36 @@ return static function (callable $check): void {
         $check(str_contains($html,'href="#telegram"') && array_column($rows,'text') === ['Question privée Telegram','Réponse privée Telegram']
             && $rows[1]['delivery'] === ['queued'] && !str_contains($dashboard,'privée Telegram') && str_contains($write[0],'404'),
             'historique Telegram consultable uniquement sur la page dédiée en lecture seule');
+
+        $store = (new \Atelier\Bootstrap($dir))->store;
+        $store->change(static function (&$s) {
+            $s['events'] = [['at'=>date(DATE_ATOM),'kind'=>'erreur','agent'=>'master','mission'=>null,'text'=>'Ancienne erreur réseau']];
+            for ($n=1; $n<=220; ++$n) {
+                \Atelier\Application\Workspace::event($s,'outil','Opération '.$n);
+            }
+            \Atelier\Application\Workspace::event($s,'erreur','Échec de l’exécution','iris',details:['error'=>'Accès refusé','code'=>403]);
+        });
+        $journal = static function (array $filters=[]) use ($http): array {
+            [$json]=$http('/api/events?'.http_build_query($filters));
+            return json_decode($json,true,512,JSON_THROW_ON_ERROR);
+        };
+        $first = $journal();
+        $last = $journal(['page'=>999]);
+        $check($first['total']===222 && count($first['items'])===15 && $first['items'][0]['id']===222
+            && $last['page']===15 && end($last['items'])['text']==='Ancienne erreur réseau',
+            'pagination antéchronologique sur tout le journal, anciennes entrées comprises');
+        $store->change(static fn(&$s)=>\Atelier\Application\Workspace::event($s,'réveil','Nouvel événement'));
+        $second = $journal(['page'=>2,'until'=>$first['until']]);
+        $check($second['total']===222 && $second['latest']===223 && $second['items'][0]['id']===end($first['items'])['id']-1,
+            'les nouvelles entrées ne décalent pas la page suivante');
+        $found = $journal(['kind'=>'erreur','agent'=>'iris','q'=>'REFUSÉ']);
+        $none = $journal(['kind'=>'outil','agent'=>'iris','page'=>3]);
+        $check($found['total']===1 && $found['items'][0]['details']['code']===403 && $journal(['q'=>'erreur réseau'])['total']===1
+            && $none['items']===[] && $none['page']===1,'filtres combinés, recherche dans les erreurs et sélection vide');
+        [, $invalid] = $http('/api/events?page=-1');
+        [$preview] = $http('/api/state?events=preview');
+        $check(str_contains($invalid[0],'400') && count(json_decode($preview,true)['events'])===4,
+            'paramètres de pagination validés et aperçu léger pour l’accueil');
     } finally {
         proc_terminate($process);
         proc_close($process);

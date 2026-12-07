@@ -11,6 +11,7 @@
     const pages = {
         today: 'Aujourd’hui',
         rooms: 'Salons',
+        telegram: 'Telegram',
         projects: 'Projets',
         agenda: 'Agenda',
         agents: 'Assistants',
@@ -121,16 +122,24 @@
         const compose = `<section class="panel compose"><div class="meta"><span class="avatar">M</span><strong>${ esc(agentName('master')) }</strong>${ chip(modelName(state.agents.master.model)) }</div><h2>Parler au Master</h2>${ composer('general', 'home') }</section>`;
         return `<div class="grid"><div class="stack">${ compose }${ panel('Projets en cours', Object.entries(state.projects).slice(0, 4).map(([id, p]) => actLink('projects/' + id, p.title, p.goal)).join(''), anchor('projects', 'Voir tout')) }${ panel('Derniers événements', events(state.events.slice(0, 4)), anchor('activity', 'Journal')) }</div><div class="stack">${ panel('Agenda', slots(state.agenda.slice(0, 3)), anchor('agenda', 'Ouvrir')) }${ panel('Budget IA', spend(), anchor('settings', 'Régler')) }</div></div>`;
     }
+    function bubble(message, details = '') {
+        const author = message.author === 'user' ? 'Moi' : agentName(message.author);
+        const when = date(message.at, {dateStyle: 'short', timeStyle: 'short'});
+        return `<article class="bubble ${ message.author === 'user' ? 'mine' : '' }"><small>${ esc([author, when, details].filter(Boolean).join(' · ')) }</small><p>${ esc(message.text) }</p></article>`;
+    }
+    async function telegram() {
+        const messages = await request('/api/telegram');
+        const labels = {queued: 'En attente', sending: 'En cours d’envoi', sent: 'Accepté par Telegram', failed: 'Refusé', unknown: 'Envoi non confirmé'};
+        const history = messages.map(m => bubble(m, m.delivery.map(s => labels[s] || s).join(' / '))).join('');
+        return panel('Conversation privée', `<div class="flow">${ history || empty('Aucun échange avec le Master sur Telegram.') }</div>`, chip('Lecture seule'));
+    }
     function rooms(id) {
         const r = state.rooms[id] || state.rooms.general;
         if (!state.rooms[id])
             id = 'general';
         const list = Object.entries(state.rooms).map(([k, v]) => `<a class="${ k === id ? 'active' : '' }" href="#rooms/${ esc(k) }">${ esc(v.name) }</a>`).join('');
         const messages = state.messages.filter(m => m.room === id);
-        const bubbles = messages.map(m => `<article class="bubble ${ m.author === 'user' ? 'mine' : '' }"><small>${ esc(m.author === 'user' ? 'Moi' : agentName(m.author)) } · ${ esc(date(m.at, {
-            hour: '2-digit',
-            minute: '2-digit'
-        })) }</small><p>${ esc(m.text) }</p></article>`).join('');
+        const bubbles = messages.map(m => bubble(m)).join('');
         return `<div class="grid rooms">${ panel('Salons', `<div class="roomlist">${ list }</div>`) }${ panel(r.name, `<div class="flow">${ bubbles || empty('Commence la conversation dans ce salon.') }</div>${ composer(id, 'room') }`, chip(agentName(r.agent))) }</div>`;
     }
     async function program(key) {
@@ -207,7 +216,7 @@
     function settings() {
         return `<div class="grid"><div class="stack">${ panel('Budget et nouveaux assistants', row('Plafond commun', usd(state.settings.cap) + ' / ' + (state.settings.period === 'day' ? 'jour' : 'mois')) + row('Modèle par défaut', modelName(state.settings.default)) + btn('settings', 'Modifier les réglages')) }${ panel('Mes préférences', Object.entries(state.profile).map(([k, v]) => row(k, v)).join('') || empty('Aucune préférence enregistrée.'), btn('preference', 'Ajouter', '', true)) }</div>${ panel('Budget disponible', spend()) }</div>`;
     }
-    let generation = 0;
+    let generation = 0, lastTelegramContent = null;
     async function render() {
         const renderId = ++generation;
         const [page, id, sub] = route();
@@ -236,6 +245,8 @@
                 return projects(id, sub);
             case 'rooms':
                 return rooms(id);
+            case 'telegram':
+                return telegram();
             case 'agenda':
                 return panel('Les deux prochaines semaines', slots(state.agenda, true));
             case 'agents':
@@ -250,6 +261,9 @@
         })();
         if (renderId !== generation)
             return;
+        if (page === 'telegram' && content === lastTelegramContent)
+            return;
+        lastTelegramContent = page === 'telegram' ? content : null;
         $('#content').innerHTML = content;
         $('#content').setAttribute('aria-busy', 'false');
         const flow = $('.flow');
@@ -270,7 +284,7 @@
             });
             const editing = $('#dialog').open || document.activeElement?.matches('textarea,input,select') || document.querySelector('#content details[open]');
             state = data;
-            if (force || !editing && signature !== fingerprint) {
+            if (force || !editing && (signature !== fingerprint || route()[0] === 'telegram')) {
                 signature = fingerprint;
                 await render();
             }

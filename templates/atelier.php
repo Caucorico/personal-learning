@@ -13,6 +13,7 @@
       <a class="brand" href="#today"><span class="mark" aria-hidden="true">a.</span><span>Atelier<small>Personnel</small></span></a>
       <nav aria-label="Navigation principale" id="nav">
         <a href="#today"><i>◐</i>Aujourd’hui</a><a href="#rooms"><i>◧</i>Salons</a>
+        <a href="#telegram"><i>↗</i>Telegram</a>
         <a href="#projects"><i>▤</i>Projets</a><a href="#agenda"><i>▦</i>Agenda</a>
         <a href="#agents"><i>◎</i>Assistants</a><a href="#activity"><i>≋</i>Activité</a>
         <a href="#settings"><i>⚙</i>Réglages</a>

@@ -17,8 +17,10 @@ final class Http
         ]]);
         $result = @file_get_contents($url, false, $context);
         $status = $http_response_header[0] ?? '';
-        if ($result === false || !preg_match('~^HTTP/\S+ 2\d\d~', $status)) {
-            throw new RuntimeException('Appel distant non confirmé. '.substr($status, 0, 60));
+        preg_match('~^HTTP/\S+ (\d{3})~', $status, $match);
+        $code = (int)($match[1] ?? 0);
+        if ($result === false || $code < 200 || $code >= 300) {
+            throw new RuntimeException('Appel distant non confirmé.'.($code ? ' HTTP '.$code : ''), $code);
         }
         return json_decode($result, true, 512, JSON_THROW_ON_ERROR);
     }

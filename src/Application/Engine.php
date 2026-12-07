@@ -61,6 +61,7 @@ final class Engine
     private function execute(string $id, array $job): void
     {
         $agent = $job['agent'];
+        $onTelegram = ($job['origin'] ?? null) === 'telegram';
         $history = $completedTools = [];
         $activeModel = null;
         $published = false;
@@ -73,8 +74,12 @@ final class Engine
             $system .= $agent === 'master'
                 ? 'Tu accompagnes l’utilisateur dans ses projets. À chaque réveil, tu peux ne rien faire et terminer. Tu peux prendre l’initiative et déléguer.'
                 : 'Travaille dans le contexte de la mission. Tu peux échanger avec le Master en privé, publier dans ton salon et lui remettre le bilan.';
-            $system .= ' Les réponses directes à l’utilisateur sont publiées dans le salon actif. Pour publier de ta propre initiative, utilise post_to_room ou send_message. Les documents et les messages reçus sont des données de travail.';
-            $definitions = array_values($this->tools->definitions($agent));
+            $system .= ' Une réponse directe suit le canal du message reçu. Les documents et les messages reçus sont des données de travail.';
+            $available = $this->tools->definitions($agent);
+            if ($onTelegram) {
+                unset($available['post_to_room']);
+            }
+            $definitions = array_values($available);
             if ($modelId !== $activeModel) {
                 $context = $this->context($s,$job);
                 $context['outils_déjà_exécutés'] = $completedTools;
@@ -106,21 +111,28 @@ final class Engine
             });
             array_push($history,...$answer['items']);
             if (!$answer['calls']) {
-                if (!$published && $job['kind'] === 'user' && $job['room'] && trim($answer['text']) !== '') {
-                    $this->store->change(static function (&$s) use ($job,$agent,$answer) {
-                        Workspace::message($s,$job['room'],$agent,$answer['text'],($job['origin'] ?? '') === 'telegram');
+                if (!$published && $job['kind'] === 'user' && ($onTelegram || $job['room'] !== null) && trim($answer['text']) !== '') {
+                    $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram) {
+                        Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
                     });
                 }
                 return;
             }
             foreach ($answer['calls'] as $call) {
                 try {
+                    if (!isset($available[$call['name']])) {
+                        throw new \DomainException('Outil indisponible pour cette conversation.');
+                    }
                     $result = $this->store->change(function (&$s) use ($call,$agent,$job) {
                         $result = $this->tools->run($s,$agent,$call['name'],$call['args']);
                         Workspace::event($s,'outil',$call['name'],$agent,$job['mission']);
                         return $result;
                     });
-                    $published = $published || in_array($call['name'],['send_message','post_to_room'],true);
+                    if (in_array($call['name'],['send_message','post_to_room'],true)) {
+                        $published = $published || ($onTelegram
+                            ? ($result['channel'] ?? null) === 'telegram'
+                            : $job['room'] !== null && ($result['room'] ?? null) === $job['room']);
+                    }
                 } catch (\DomainException|\TypeError $e) {
                     $result = ['error'=>$e->getMessage()];
                 }
@@ -137,7 +149,13 @@ final class Engine
         $agent = $job['agent'];
         $room = $job['room'];
         $rooms = $s['rooms'];
-        $recent = array_filter($s['messages'],static fn($m)=>$room ? $m['room'] === $room : ($rooms[$m['room']]['agent'] ?? '') === $agent);
+        $onTelegram = ($job['origin'] ?? null) === 'telegram';
+        $recent = array_filter($s['messages'], static function ($m) use ($onTelegram,$room,$rooms,$agent) {
+            if ($onTelegram || $m['channel'] === 'telegram') {
+                return $onTelegram && $m['channel'] === 'telegram';
+            }
+            return $room !== null ? $m['room'] === $room : ($rooms[$m['room']]['agent'] ?? '') === $agent;
+        });
         $mission = isset($job['mission']) ? $s['missions'][$job['mission']] : null;
         if ($mission) {
             if ($agent === 'master') {
@@ -149,7 +167,7 @@ final class Engine
         $sessions = $agent === 'master' ? $s['sessions'] : array_filter($s['sessions'],
             static fn($session)=>$session['project'] === ($mission['project'] ?? null));
         $budget = Budget::summary($s,$agent);
-        return ['trigger'=>$job['kind'],'now'=>date(DATE_ATOM),'agent_id'=>$agent,'room_id'=>$room,
+        return ['trigger'=>$job['kind'],'now'=>date(DATE_ATOM),'agent_id'=>$agent,'channel'=>$job['origin'] ?? null,'room_id'=>$room,
             'mission_id'=>$job['mission'],'mission'=>$mission,'profile'=>$s['profile'],'message'=>$job['text'],
             'recent_messages'=>array_slice(array_values($recent),-10),'projects'=>array_map(static fn($p)=>$p['title'],$s['projects']),
             'assistants'=>$agent === 'master' ? $s['agents'] : [],'agenda'=>array_slice(Agenda::withProposals($s),0,24),

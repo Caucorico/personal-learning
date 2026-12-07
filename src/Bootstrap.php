@@ -27,8 +27,8 @@ final class Bootstrap
         $this->program = new Curriculum(dirname(__DIR__).'/plan_electronique_advent_of_code_365_jours.json');
         $token = getenv('TELEGRAM_BOT_TOKEN');
         $chat = getenv('TELEGRAM_CHAT_ID');
-        $this->telegram = ($token && $chat) ? new Telegram($this->store,$token,$chat) : null;
-        $this->tools = new Tools($this->program,$this->telegram !== null);
+        $this->telegram = $token ? new Telegram($this->store,$token,trim($chat ?: '')) : null;
+        $this->tools = new Tools($this->program,$this->telegram?->hasPrivateChat() ?? false);
         $this->engine = new Engine($this->store,$this->tools,$this->catalog,self::model(...));
     }
 

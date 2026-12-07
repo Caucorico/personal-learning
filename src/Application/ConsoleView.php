@@ -17,7 +17,8 @@ final class ConsoleView
             $agentRows[$id] = array_intersect_key($a,array_flip(['name','role','model']));
         }
         return ['agents'=>(object)$agentRows,'projects'=>(object)$s['projects'],'rooms'=>(object)$s['rooms'],
-            'sessions'=>array_values($s['sessions']),'progress'=>(object)Workspace::progress($s['sessions']),'messages'=>array_values($s['messages']),
+            'sessions'=>array_values($s['sessions']),'progress'=>(object)Workspace::progress($s['sessions']),
+            'messages'=>array_values(array_filter($s['messages'], static fn($m)=>$m['channel'] === 'web')),
             'settings'=>$s['settings'],'profile'=>(object)$s['profile'],'models'=>(object)$this->catalog->models,
             'agenda'=>Agenda::upcoming($s['agenda']),'events'=>array_slice(array_reverse($s['events']),0,200),
             'budget'=>Budget::summary($s,'master'),'context'=>$s['contexts']['master'] ?? null,
@@ -37,6 +38,23 @@ final class ConsoleView
             }
         }
         return $holds;
+    }
+
+    public function telegramMessages(array $s): array
+    {
+        $deliveries = [];
+        foreach ($s['outbox'] as $key=>$part) {
+            [$id] = explode('-', $key, 2);
+            $deliveries[$id][$part['status']] = true;
+        }
+        $messages = [];
+        foreach ($s['messages'] as $id=>$message) {
+            if ($message['channel'] === 'telegram') {
+                $messages[] = ['at'=>$message['at'],'author'=>$message['author'],'text'=>$message['text'],
+                    'delivery'=>array_keys($deliveries[$id] ?? [])];
+            }
+        }
+        return $messages;
     }
 
     public function usage(array $s, string $period): array

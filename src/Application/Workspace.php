@@ -52,24 +52,68 @@ final class Workspace
         self::queue($s, 'master', 'wake', 'Réveil périodique.');
     }
 
-    public static function message(array &$s, string $room, string $author, string $text, bool $telegram = false): string
+    /** A null room routes the conversation through Telegram. */
+    public static function message(array &$s, ?string $room, string $author, string $text): string
     {
-        $r = self::item($s['rooms'], $room);
+        $r = $room === null ? null : self::item($s['rooms'], $room);
+        $channel = $room === null ? 'telegram' : 'web';
         $text = self::text($text, 24000);
         $id = self::id();
-        $s['messages'][$id] = compact('room','author','text') + ['at'=>date(DATE_ATOM)];
+        $s['messages'][$id] = compact('channel','room','author','text') + ['at'=>date(DATE_ATOM)];
         if ($author === 'user') {
-            $job = self::queue($s, $r['agent'], 'user', $text, $room, $r['mission'] ?? null);
-            $s['jobs'][$job]['origin'] = $telegram ? 'telegram' : 'web';
+            $job = self::queue($s, $r['agent'] ?? 'master', 'user', $text, $room, $r['mission'] ?? null);
+            $s['jobs'][$job]['origin'] = $channel;
+            $s['jobs'][$job]['message_id'] = $id;
+        } elseif ($room === null) {
+            self::event($s, 'telegram', 'Message en attente d’envoi sur Telegram.', $author);
+            for ($offset=0; $offset<mb_strlen($text); $offset+=4000) {
+                $s['outbox'][$id.'-'.$offset] = ['status'=>'queued','text'=>mb_substr($text,$offset,4000)];
+            }
         } else {
             self::event($s, 'publication', 'Message publié dans '.$r['name'], $author, $r['mission'] ?? null);
+        }
+        return $id;
+    }
+
+    public static function restoreMessageChannels(array &$s): void
+    {
+        $last = array_key_last($s['messages']);
+        if ($last === null || isset($s['messages'][$last]['channel'])) {
+            return;
+        }
+        // Earlier versions wrote each incoming message and its job together, in insertion order.
+        // Include web jobs too so identical texts sent on both channels keep their own origin.
+        $jobs = [];
+        foreach (array_reverse($s['jobs'], true) as $jobId=>$job) {
+            if ($job['kind'] === 'user' && !isset($job['message_id'])) {
+                $jobs[$job['room']][$job['text']][] = $jobId;
+            }
+        }
+        foreach ($s['messages'] as $id=>&$message) {
+            if (isset($message['channel'])) {
+                continue;
+            }
+            $telegram = !empty($message['telegram_only']) || isset($s['outbox'][$id.'-0']);
+            if ($message['author'] === 'user' && !empty($jobs[$message['room']][$message['text']])) {
+                $jobId = array_pop($jobs[$message['room']][$message['text']]);
+                $s['jobs'][$jobId]['message_id'] = $id;
+                $telegram = ($s['jobs'][$jobId]['origin'] ?? 'web') === 'telegram';
+                if ($telegram) {
+                    $s['jobs'][$jobId]['room'] = null;
+                }
+            }
+            $message['channel'] = $telegram ? 'telegram' : 'web';
             if ($telegram) {
-                for ($offset=0; $offset<mb_strlen($text); $offset+=4000) {
-                    $s['outbox'][$id.'-'.$offset] = ['status'=>'queued','text'=>mb_substr($text,$offset,4000),'room'=>$room];
+                $message['room'] = null;
+                unset($message['telegram_only']);
+                $slot = $message['slot_id'] ?? null;
+                $at = $message['occurrence'] ?? null;
+                if ($slot !== null && ($s['proposals'][$slot][$at]['message'] ?? null) === $id) {
+                    unset($s['proposals'][$slot][$at]['room']);
+                    $s['proposals'][$slot][$at]['channel'] = 'telegram';
                 }
             }
         }
-        return $id;
     }
 
     public static function agent(array &$s, string $name, string $role): string

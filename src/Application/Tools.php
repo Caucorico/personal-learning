@@ -31,7 +31,7 @@ final class Tools
         'save_lesson'=>['Ajouter ou actualiser une leçon dans un projet.',['project','title','content'],['id']],
         'set_slot'=>['Planifier en heure locale. start au format AAAA-MM-JJTHH:MM, repeat vaut once, daily ou weekly.',['title','start'],['id','project','repeat']],
         'postpone_slot'=>['Reporter une occurrence précise, avec deux dates au format AAAA-MM-JJTHH:MM.',['id','original','start'],[]],
-        'send_message'=>['Envoyer le texte choisi à l’utilisateur via Telegram. Une proposition de créneau peut référencer slot_id et occurrence.',['text'],['slot_id','occurrence']],
+        'send_message'=>['Mettre le texte choisi en file pour Telegram. Le worker confirme ensuite l’envoi dans Activité. Une proposition de créneau peut référencer slot_id et occurrence.',['text'],['slot_id','occurrence']],
     ];
     private const MASTER_ONLY = ['create_agent','delegate_task','set_preference','save_project','save_lesson','set_slot','postpone_slot','send_message'];
 
@@ -181,9 +181,9 @@ final class Tools
                 if ($agent !== 'master' && $room['agent'] !== $agent) {
                     throw new DomainException('Ce salon appartient à un autre assistant.');
                 }
-                return $this->publish($s,$agent,$a,$a['room_id'],false);
+                return $this->publish($s,$agent,$a,$a['room_id']);
             case 'send_message':
-                return $this->publish($s,$agent,$a,'general',true);
+                return $this->publish($s,$agent,$a,null);
             case 'set_slot':
                 return ['slot'=>Agenda::save($s,$a)];
             case 'postpone_slot':
@@ -201,7 +201,7 @@ final class Tools
         throw new DomainException('Outil inconnu.');
     }
 
-    private function publish(array &$s, string $agent, array $args, string $room, bool $telegram): array
+    private function publish(array &$s, string $agent, array $args, ?string $room): array
     {
         $slot = $args['slot_id'] ?? null;
         $at = $args['occurrence'] ?? null;
@@ -218,9 +218,10 @@ final class Tools
                 throw new DomainException('Occurrence absente de l’agenda.');
             }
         }
-        $text = Workspace::text($args['text'],$telegram ? 4000 : 24000);
-        $id = Workspace::message($s,$room,$agent,$text,$telegram);
-        $result = ['message'=>$id,'room'=>$room,'at'=>date(DATE_ATOM)];
+        $text = Workspace::text($args['text'],$room === null ? 4000 : 24000);
+        $id = Workspace::message($s,$room,$agent,$text);
+        $result = ['message'=>$id,'at'=>date(DATE_ATOM)];
+        $result += $room === null ? ['channel'=>'telegram','status'=>'queued'] : ['room'=>$room];
         if ($slot !== null) {
             $s['proposals'][$slot][$at] = $result;
             $s['messages'][$id]['slot_id'] = $slot;

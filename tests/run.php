@@ -109,6 +109,7 @@ require_once dirname(__DIR__).'/vendor/autoload.php';
         (require __DIR__.'/adapters.php')($check);
         (require __DIR__.'/parallel.php')($check);
         (require __DIR__.'/http.php')($check);
+        (require __DIR__.'/telegram.php')($app,$check);
         echo "$i vérifications réussies.".PHP_EOL;
     } finally {
         foreach (glob($dir.'/*') ?: [] as $file) { unlink($file); }

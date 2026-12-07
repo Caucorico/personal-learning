@@ -24,9 +24,13 @@ final class Workspace
         return bin2hex(random_bytes(8));
     }
 
-    public static function event(array &$s, string $kind, string $text, string $agent = 'master', ?string $mission = null): void
+    public static function event(array &$s, string $kind, string $text, string $agent = 'master', ?string $mission = null, array $details = []): void
     {
-        $s['events'][] = ['at'=>date(DATE_ATOM),'kind'=>$kind,'text'=>$text,'agent'=>$agent,'mission'=>$mission];
+        $event = ['at'=>date(DATE_ATOM),'kind'=>$kind,'text'=>$text,'agent'=>$agent,'mission'=>$mission];
+        if ($details) {
+            $event['details'] = $details;
+        }
+        $s['events'][] = $event;
     }
 
     public static function queue(array &$s, string $agent, string $kind, string $text, ?string $room = null, ?string $mission = null): string

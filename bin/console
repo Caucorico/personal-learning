@@ -25,10 +25,23 @@ $cli->add((new Command('atelier:work'))->setDescription('Traiter les messages et
             throw new RuntimeException('Un worker traite déjà cet atelier.');
         }
         $lastPoll = 0;
+        $lastTelegramError = null;
         do {
             if ($app->telegram && time()-$lastPoll >= 5) {
                 $lastPoll = time();
-                try { $app->telegram->tick(); } catch (Throwable $e) { error_log($e->getMessage()); }
+                try {
+                    $app->telegram->tick();
+                    $lastTelegramError = null;
+                } catch (Throwable $e) {
+                    $details = array_filter(['source'=>'Telegram','error'=>$e->getMessage(),'code'=>$e->getCode()]);
+                    if ($lastTelegramError !== $details) {
+                        error_log($e->getMessage());
+                        $app->store->change(static function (&$s) use ($details) {
+                            Workspace::event($s,'erreur','Échec de la communication avec Telegram',details:$details);
+                        });
+                        $lastTelegramError = $details;
+                    }
+                }
             }
             $worked = $app->engine->next();
             if ($input->getOption('once')) { break; }

@@ -82,6 +82,8 @@ require_once dirname(__DIR__).'/vendor/autoload.php';
         (new Engine($app->store,$app->tools,$catalog,fn()=>$fake))->next();
         $events=$app->store->read()['events'];
         $check($fake->calls===0 && end($events)['kind']==='erreur','plafond zéro appliqué avant le fournisseur');
+        $check(end($events)['details']['error']==='Budget insuffisant pour couvrir cet appel.' && isset(end($events)['details']['job']),
+            'le journal conserve le motif de l’échec et la référence de l’exécution');
         $key=$app->store->change(fn(&$s)=>$view->act($s,'token',['agent'=>$assistant]));
         $rpc=static function ($method,$params=[]) use ($app,$key) {
             $q=Request::create('/mcp','POST',[],[],[],['HTTP_AUTHORIZATION'=>'Bearer '.$key],json_encode(['jsonrpc'=>'2.0','id'=>1,'method'=>$method,'params'=>$params]));

@@ -97,7 +97,7 @@ final class Telegram
                 $this->sendText($this->chat, $m['text']);
             } catch (Throwable $e) {
                 $code = $e->getCode();
-                $this->store->change(static function (&$s) use ($id,$code) {
+                $this->store->change(static function (&$s) use ($id,$code,$e) {
                     if ($code === 429) {
                         $s['outbox'][$id]['status'] = 'queued';
                         $s['outbox'][$id]['retry_at'] = time()+60;
@@ -111,7 +111,7 @@ final class Telegram
                         default => 'Livraison Telegram non confirmée.',
                     };
                     $s['outbox'][$id]['status'] = in_array($code,[400,401,403,404],true) ? 'failed' : 'unknown';
-                    Workspace::event($s,'erreur',$reason);
+                    Workspace::event($s,'erreur',$reason,details:array_filter(['source'=>'Telegram','error'=>$e->getMessage(),'code'=>$code]));
                 });
                 if ($code === 429) {
                     break;

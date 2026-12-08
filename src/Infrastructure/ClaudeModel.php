@@ -10,7 +10,7 @@ final class ClaudeModel implements Model
 {
     public function __construct(private string $key, private ?\Closure $post = null) {}
 
-    public function respond(array $config, string $system, array $history, array $tools): array
+    public function respond(array $config, string $system, array $history, array $tools, ?\Closure $trace = null): array
     {
         $functions = [];
         foreach ($tools as $t) {
@@ -27,10 +27,9 @@ final class ClaudeModel implements Model
                 $messages[] = $item;
             }
         }
-        $post = $this->post ?? Http::json(...);
-        $r = $post('https://api.anthropic.com/v1/messages', ['x-api-key: '.$this->key,'anthropic-version: 2023-06-01'], [
+        $r = Http::json('https://api.anthropic.com/v1/messages', ['x-api-key: '.$this->key,'anthropic-version: 2023-06-01'], [
             'model'=>$config['name'],'system'=>$system,'messages'=>$messages,'tools'=>$functions,'max_tokens'=>$config['output'],
-        ]);
+        ],$trace,$this->post);
         if (!isset($r['content'])) {
             throw new RuntimeException('Réponse Claude illisible.');
         }

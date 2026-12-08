@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Atelier\Infrastructure;
 
 use Atelier\Bootstrap;
-use Atelier\Application\Workspace;
 use Symfony\Component\HttpFoundation\{JsonResponse,Request,Response};
 use Throwable;
 
@@ -53,7 +52,7 @@ final class Mcp
                     'capabilities'=>['tools'=>(object)[]],'serverInfo'=>['name'=>'atelier-personnel','version'=>'0.1.0']],
                 'ping'=>(object)[],
                 'tools/list'=>['tools'=>array_values($app->tools->definitions($agent))],
-                'tools/call'=>self::call($app,$agent,$params),
+                'tools/call'=>self::call($app,$agent,$params,$id),
                 default=>null,
             };
             if ($result === null) {
@@ -65,20 +64,21 @@ final class Mcp
         }
     }
 
-    private static function call(Bootstrap $app, string $agent, array $params): array
+    private static function call(Bootstrap $app, string $agent, array $params, mixed $requestId): array
     {
         $name = $params['name'] ?? '';
-        if (!is_string($name) || !isset($app->tools->definitions($agent)[$name])) {
+        if (!is_string($name)) {
             throw new \DomainException('Outil inconnu.');
         }
+        $allowed = isset($app->tools->definitions($agent)[$name]);
         try {
-            $result = $app->store->change(function (&$s) use ($app,$agent,$name,$params) {
-                $value = $app->tools->run($s,$agent,$name,$params['arguments'] ?? []);
-                Workspace::event($s,'mcp',$name,$agent);
-                return $value;
-            });
+            $result = $app->tools->invoke($app->store,$agent,$name,$params['arguments'] ?? [],'MCP',
+                ['call_id'=>is_scalar($requestId) ? $requestId : null],refusal:$allowed ? null : 'Outil inconnu.');
             return ['content'=>[['type'=>'text','text'=>json_encode($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]]];
         } catch (\DomainException|\TypeError $e) {
+            if (!$allowed) {
+                throw $e;
+            }
             return ['isError'=>true,'content'=>[['type'=>'text','text'=>$e->getMessage()]]];
         }
     }

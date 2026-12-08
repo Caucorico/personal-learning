@@ -47,6 +47,16 @@ return static function (callable $check): void {
         [$json]=$http('/api/state');
         $state=json_decode($json,true,512,JSON_THROW_ON_ERROR);
         $check(count($state['messages'])===2 && $state['messages'][1]['author']==='master' && $state['budget']['cost']===0,'conversation web complète avec modèle local');
+        [$json] = $http('/api/events?kind=ia');
+        $calls = json_decode($json,true,512,JSON_THROW_ON_ERROR)['items'];
+        [$payload] = $http('/api/events/'.$calls[0]['id'].'/trace');
+        $exchange = json_decode($payload,true,512,JSON_THROW_ON_ERROR);
+        $prompt = json_decode($exchange['request'],true,512,JSON_THROW_ON_ERROR);
+        $reply = json_decode($exchange['response'],true,512,JSON_THROW_ON_ERROR);
+        $check(count($calls)===2 && $calls[0]['has_trace'] && !str_contains($json,'Consulter mon agenda')
+            && $calls[0]['details']['job']===$calls[1]['details']['job'] && $calls[0]['details']['model_call']!==$calls[1]['details']['model_call']
+            && count($prompt['messages'])===2 && $prompt['messages'][1]['id']==='agenda' && $reply['text']===$state['messages'][1]['text'],
+            'le détail HTTP de chaque tour restitue son propre prompt et la réponse complète du simulateur');
         $wake=proc_open([PHP_BINARY,'bin/console','atelier:wake'],$streams,$p,$project,$env);
         $check(proc_close($wake)===0,'commande utilisée par le cron exécutable');
         $worker=proc_open([PHP_BINARY,'bin/console','atelier:work','--once'],$streams,$p,$project,$env);
@@ -75,6 +85,7 @@ return static function (callable $check): void {
         $store = (new \Atelier\Bootstrap($dir))->store;
         $store->change(static function (&$s) {
             $s['events'] = [['at'=>date(DATE_ATOM),'kind'=>'erreur','agent'=>'master','mission'=>null,'text'=>'Ancienne erreur réseau']];
+            $s['toolTraces'] = [];
             for ($n=1; $n<=220; ++$n) {
                 \Atelier\Application\Workspace::event($s,'outil','Opération '.$n);
             }
@@ -101,9 +112,40 @@ return static function (callable $check): void {
         [$preview] = $http('/api/state?events=preview');
         $check(str_contains($invalid[0],'400') && count(json_decode($preview,true)['events'])===4,
             'paramètres de pagination validés et aperçu léger pour l’accueil');
+        $action = ['action'=>'project','args'=>['title'=>'Projet de test','goal'=>'Objectif visible dans le détail']];
+        [$saved]=$http('/api/action','POST',$csrf,$action);
+        $row = $journal(['kind'=>'outil','q'=>'Objectif visible dans le détail'])['items'][0];
+        [$payload] = $http('/api/events/'.$row['id'].'/trace');
+        $trace = json_decode($payload,true,512,JSON_THROW_ON_ERROR);
+        $check($row['details']['source']==='Interface web' && $row['has_trace'] && !str_contains(json_encode($row),'Objectif visible')
+            && $trace['arguments']===$action['args'] && $trace['response']===json_decode($saved,true)['result'],
+            'arguments et réponse web consultables à la demande et recherchables dans le journal');
+        $rpc = ['jsonrpc'=>'2.0','id'=>27,'method'=>'tools/call','params'=>['name'=>'get_schedule']];
+        [$response]=$http('/mcp','POST',['Authorization: Bearer http-test-only'],$rpc);
+        $row = $journal(['kind'=>'mcp'])['items'][0];
+        [$payload] = $http('/api/events/'.$row['id'].'/trace');
+        $trace = json_decode($payload,false,512,JSON_THROW_ON_ERROR);
+        $check($trace->arguments instanceof stdClass && $trace->response===json_decode(json_decode($response,true)['result']['content'][0]['text'])
+            && $row['details']['call_id']===27 && $row['details']['description']!=='' && !isset($row['details']['model_call'])
+            && !str_contains($payload,'http-test-only'),'trace MCP fidèle, y compris les arguments vides, sans en-tête d’authentification');
+        $rpc['params'] = ['name'=>'save_project','arguments'=>['title'=>'Incomplet']];
+        [$failure]=$http('/mcp','POST',['Authorization: Bearer http-test-only'],$rpc);
+        $row = $journal(['kind'=>'erreur','q'=>'save_project'])['items'][0];
+        [$payload] = $http('/api/events/'.$row['id'].'/trace');
+        $trace = json_decode($payload,true,512,JSON_THROW_ON_ERROR);
+        $check(json_decode($failure,true)['result']['isError'] && $trace['arguments']===$rpc['params']['arguments']
+            && $trace['response']['error']===$row['details']['error'],'les erreurs d’outil MCP conservent les arguments reçus et la cause');
+        [, $missing] = $http('/api/events/1/trace');
+        $check(str_contains($missing[0],'404'),'aucune réponse d’outil inventée pour un ancien événement');
+        $store->change(static fn(&$s)=>\Atelier\Application\Workspace::event($s,'ia','Ancien appel',details:['model_call'=>'ancien']));
+        $old = $journal(['kind'=>'ia'])['items'][0];
+        [, $missing] = $http('/api/events/'.$old['id'].'/trace');
+        $check(!$old['has_trace'] && str_contains($missing[0],'404'),'ancien appel IA identifié sans reconstituer de prompt');
     } finally {
         proc_terminate($process);
         proc_close($process);
+        foreach (glob($dir.'/model-traces/*') ?: [] as $file) { unlink($file); }
+        if (is_dir($dir.'/model-traces')) { rmdir($dir.'/model-traces'); }
         foreach (glob($dir.'/*') ?: [] as $file) { unlink($file); }
         if (is_dir($dir)) { rmdir($dir); }
     }

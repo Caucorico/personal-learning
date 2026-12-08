@@ -7,6 +7,24 @@ use DomainException;
 
 final class Budget
 {
+    public static function executionTokens(array $s, string $job): array
+    {
+        $tokens = ['model_calls'=>0,'unmeasured_calls'=>0,'job_input'=>0,'job_output'=>0];
+        foreach ($s['usage'] as $usage) {
+            if ($usage['job'] !== $job) {
+                continue;
+            }
+            ++$tokens['model_calls'];
+            if (isset($usage['input'],$usage['output'])) {
+                $tokens['job_input'] += $usage['input'];
+                $tokens['job_output'] += $usage['output'];
+            } else {
+                ++$tokens['unmeasured_calls'];
+            }
+        }
+        return $tokens;
+    }
+
     public static function summary(array $s, string $agent, ?\DateTimeImmutable $from = null, ?\DateTimeImmutable $until = null): array
     {
         $daily = $s['settings']['period'] === 'day';

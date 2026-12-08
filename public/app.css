@@ -540,7 +540,7 @@ summary {
   padding:0;
 }
 
-.journal-entry summary {
+.journal-entry > summary {
   display:grid;
   grid-template-columns:8px 8.5em 7.5em minmax(0,1fr) minmax(4em,7em);
   gap:12px;
@@ -549,11 +549,11 @@ summary {
   list-style:none;
 }
 
-.journal-entry summary::-webkit-details-marker {
+.journal-entry > summary::-webkit-details-marker {
   display:none;
 }
 
-.journal-entry summary::before {
+.journal-entry > summary::before {
   content:"";
   width:6px;
   height:6px;
@@ -562,11 +562,11 @@ summary {
   transform:rotate(-45deg);
 }
 
-.journal-entry[open] summary::before {
+.journal-entry[open] > summary::before {
   transform:rotate(45deg);
 }
 
-.journal-entry summary:hover,.journal-entry[open] summary {
+.journal-entry > summary:hover,.journal-entry[open] > summary {
   background:var(--paper);
 }
 
@@ -611,6 +611,32 @@ summary {
   margin:0;
   white-space:pre-wrap;
   overflow-wrap:anywhere;
+}
+
+.journal-trace {
+  margin:0 20px 14px;
+}
+
+.journal-trace h3 {
+  margin:10px 0 4px;
+  font-size:.9rem;
+}
+
+.journal-trace pre {
+  margin:0;
+  padding:10px;
+  max-height:22rem;
+  overflow:auto;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:6px;
+}
+
+.journal-entry > a {
+  display:inline-block;
+  margin:0 20px 14px;
 }
 
 .journal-pager {
@@ -721,7 +747,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 }
 
 @media(max-width:700px) {
-  .journal-entry summary {
+  .journal-entry > summary {
     grid-template-columns:8px minmax(0,1fr) auto;
     gap:2px 9px;
   }

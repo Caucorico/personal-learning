@@ -186,16 +186,34 @@
         return `<div class="cards">${ Object.entries(state.agents).map(([id, a]) => `<section class="panel"><div class="meta"><span class="avatar">${ esc(a.name.slice(0, 1)) }</span><h2>${ esc(a.name) }</h2></div><p>${ esc(a.role) }</p><div>${ chip(modelName(a.model)) }</div><div class="toolbar">${ btn('agent', 'Configurer', id, true) }${ btn('token', 'Clé MCP', id, true) }</div></section>`).join('') }</div>`;
     }
     let usagePeriod = 'budget';
-    const kindLabel = kind => ({mcp: 'MCP', telegram: 'Telegram'}[kind] || kind.charAt(0).toUpperCase() + kind.slice(1));
+    const kindLabel = kind => ({ia: 'Appel IA', mcp: 'MCP', telegram: 'Telegram'}[kind] || kind.charAt(0).toUpperCase() + kind.slice(1));
+    const triggerLabel = trigger => ({wake:'Réveil périodique', user:'Message utilisateur', mission:'Mission', submit_result:'Remise de bilan', message_agent:'Échange interne'})[trigger] || trigger;
     function eventRow(event) {
         const details = event.details || {};
         const fields = [
             ['Date', date(event.at, {dateStyle:'full', timeStyle:'long'})],
             ['Assistant', agentName(event.agent)], ['Mission', event.mission],
-            ['Exécution', details.job], ['Déclencheur', ({wake:'Réveil', user:'Message utilisateur', mission:'Mission', submit_result:'Remise de bilan', message_agent:'Échange interne'})[details.trigger] || details.trigger],
-            ['Canal', details.channel], ['Service', details.source], ['Modèle', details.model], ['Outil', details.tool], ['Code', details.code]
+            ['Exécution', details.job], ['Déclencheur', triggerLabel(details.trigger)],
+            ['Canal', details.channel], ['Source', details.source], ['Modèle', details.model], ['Outil', details.tool],
+            ['Rôle de l’outil', details.description], ['Appel IA', details.model_call], ['Tour', details.round],
+            ['Identifiant de l’appel d’outil', details.call_id], ['État', details.outcome], ['Code', details.code]
         ];
-        if (event.kind === 'erreur') {
+        if (details.model_call) {
+            const measured = Number.isInteger(details.input_tokens) && Number.isInteger(details.output_tokens);
+            fields.push(['Tokens de l’appel IA', measured
+                ? `${fmt.format(details.input_tokens)} en entrée + ${fmt.format(details.output_tokens)} en sortie = ${fmt.format(details.input_tokens + details.output_tokens)} au total`
+                : (details.outcome === 'En cours' ? 'En attente' : 'Consommation inconnue')]);
+        }
+        if (Number.isInteger(details.model_calls)) {
+            fields.push(['Appels au modèle',fmt.format(details.model_calls)]);
+            if (details.unmeasured_calls === 0 || details.unmeasured_calls < details.model_calls) {
+                fields.push([details.unmeasured_calls ? 'Tokens mesurés (partiel)' : 'Tokens de l’exécution',
+                    `${fmt.format(details.job_input)} en entrée + ${fmt.format(details.job_output)} en sortie = ${fmt.format(details.job_input + details.job_output)} au total`]);
+            }
+            if (details.unmeasured_calls)
+                fields.push(['Appels sans compteurs',fmt.format(details.unmeasured_calls)]);
+        }
+        if (event.kind === 'erreur' || details.error) {
             if (details.error && details.error !== event.text)
                 fields.push(['Événement', event.text]);
             fields.push(['Message d’erreur', details.error || event.text]);
@@ -203,19 +221,102 @@
             fields.push(['Message', event.text]);
         }
         const body = fields.filter(([, value]) => value != null && value !== '').map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('');
+        const missing = event.kind === 'ia' ? 'Le prompt et la réponse de cet ancien appel n’ont pas été enregistrés.' : 'Arguments et réponse non enregistrés pour cet appel.';
+        const trace = event.has_trace ? '<div class="journal-trace" aria-live="polite"></div>'
+            : (event.has_trace === false ? `<p class="muted mini">${missing}</p>` : '');
+        const related = (details.model_call ? anchor('activity?model_call=' + encodeURIComponent(details.model_call),'Voir cet appel et ses outils') : '')
+            + (details.job ? anchor('activity?job=' + encodeURIComponent(details.job),'Voir toute l’exécution') : '');
         const stamp = date(event.at, {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
+        const title = event.kind === 'ia'
+            ? [triggerLabel(details.trigger), details.round && 'Tour ' + details.round, modelName(details.model)].filter(Boolean).join(' · ') || event.text
+            : event.text;
         return `<details class="journal-entry" data-event-id="${esc(event.id)}"><summary>
             <time datetime="${esc(event.at)}">${esc(stamp)}</time><span class="journal-kind${event.kind === 'erreur' ? ' journal-error' : ''}">${esc(kindLabel(event.kind))}</span>
-            <span class="journal-title">${esc(event.text)}</span><span class="journal-agent">${esc(agentName(event.agent))}</span>
-            </summary><dl>${body}</dl></details>`;
+            <span class="journal-title">${esc(title)}</span><span class="journal-agent">${esc(agentName(event.agent))}</span>
+            </summary><dl>${body}</dl>${trace}${related}</details>`;
     }
+    function readableJson(value) {
+        if (typeof value === 'string') {
+            try { value = JSON.parse(value); } catch { return value; }
+        }
+        return JSON.stringify(value,null,2);
+    }
+
+    function showModelTrace(box, trace) {
+        if (!box.querySelector('[data-prompt]')) {
+            box.innerHTML = '<h3>Prompt</h3><pre data-prompt></pre><details><summary>Requête complète (JSON)</summary><pre data-request></pre></details>'
+                + '<h3>Réponse complète</h3><p data-error></p><pre data-response></pre><details><summary>Corps brut reçu</summary><pre data-raw></pre></details>';
+        }
+        const prompt = box.querySelector('[data-prompt]');
+        const requestBody = box.querySelector('[data-request]');
+        requestBody.parentElement.hidden = trace.request === null;
+        if (trace.request === null) {
+            prompt.textContent = trace.pending ? 'Préparation de la requête…' : 'Requête indisponible.';
+        } else if (!requestBody.hasChildNodes()) {
+            const payload = JSON.parse(trace.request);
+            const messages = (payload.input ?? payload.messages).map(item =>
+                typeof item.content === 'string' ? item.role + '\n' + readableJson(item.content) : readableJson(item));
+            prompt.textContent = [payload.instructions ?? payload.system,...messages].join('\n\n');
+            requestBody.textContent = trace.request;
+        }
+        const error = box.querySelector('[data-error]');
+        error.hidden = !trace.error;
+        error.textContent = trace.error;
+        const raw = box.querySelector('[data-raw]');
+        raw.textContent = trace.response;
+        raw.parentElement.hidden = trace.response === null || trace.response === '';
+        box.querySelector('[data-response]').textContent = trace.response === null
+            ? (trace.pending ? 'En attente de la réponse…' : 'Aucune réponse enregistrée.')
+            : (trace.response === '' ? 'Le fournisseur a renvoyé un corps vide.' : readableJson(trace.response));
+    }
+
+    async function loadEventTrace(entry) {
+        const box = entry.querySelector('.journal-trace');
+        if (!box || box.dataset.state)
+            return;
+        box.dataset.state = 'loading';
+        if (!box.hasChildNodes())
+            box.textContent = 'Chargement de l’appel…';
+        try {
+            const trace = await request('/api/events/' + encodeURIComponent(entry.dataset.eventId) + '/trace');
+            if (trace.kind === 'ia') {
+                showModelTrace(box,trace);
+                if (trace.pending) {
+                    setTimeout(() => {
+                        delete box.dataset.state;
+                        if (entry.isConnected && entry.open)
+                            loadEventTrace(entry);
+                    },2500);
+                    return;
+                }
+            } else {
+                box.innerHTML = '<h3>Arguments</h3><pre></pre><h3>Réponse de l’outil</h3><pre></pre>';
+                const [args, result] = box.querySelectorAll('pre');
+                args.textContent = JSON.stringify(trace.arguments,null,2);
+                result.textContent = JSON.stringify(trace.response,null,2);
+            }
+            box.dataset.state = 'loaded';
+        } catch (error) {
+            delete box.dataset.state;
+            box.textContent = error.message + ' Referme puis rouvre cet événement pour réessayer.';
+        }
+    }
+    document.addEventListener('toggle', e => {
+        if (e.target.matches('details.journal-entry[open]'))
+            loadEventTrace(e.target);
+    }, true);
     function eventJournal(log, query) {
         const types = Object.fromEntries(log.kinds.map(kind => [kind, kindLabel(kind)]));
         const agents = Object.fromEntries(Object.entries(state.agents).map(([id, agent]) => [id, agent.name]));
-        const filters = `<form id="event-filters">${select('kind','Type',{'':'Tous les types',...types},query.get('kind') || '')}
+        const call = query.get('model_call');
+        const job = query.get('job');
+        const scope = call ? `<p>Appel IA <code>${esc(call)}</code> · Un tour du modèle et les outils demandés pendant ce tour.</p>`
+            : (job ? `<p>Exécution <code>${esc(job)}</code> · Tous les tours et outils associés au même déclenchement.</p>` : '');
+        const hidden = ['model_call','job'].filter(key=>query.get(key)).map(key=>`<input type="hidden" name="${key}" value="${esc(query.get(key))}">`).join('');
+        const filters = scope + `<form id="event-filters">${hidden}${select('kind','Type',{'':'Tous les types',...types},query.get('kind') || '')}
             ${select('agent','Assistant',{'':'Tous les assistants',...agents},query.get('agent') || '')}
             <label>Rechercher<input type="search" name="q" maxlength="250" placeholder="Message, erreur, outil…" value="${esc(query.get('q') || '')}"></label>
-            <button type="submit">Filtrer</button>${['kind','agent','q'].some(k=>query.get(k)) ? anchor('activity','Effacer les filtres') : ''}</form>`;
+            <button type="submit">Filtrer</button>${['kind','agent','q','model_call','job'].some(k=>query.get(k)) ? anchor('activity','Effacer les filtres') : ''}</form>`;
         function pageLink(page, title) {
             if (page < 1 || page > log.pages)
                 return `<span aria-disabled="true">${title}</span>`;

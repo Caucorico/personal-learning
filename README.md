@@ -18,6 +18,10 @@ Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le pla
 - **Salons** regroupe tes conversations avec les assistants. Une mission a son propre salon. Les agents disposent aussi d’un fil interne et peuvent conserver un document détaillé avec ses sources. Le Master reçoit le bilan et une référence. Les documents rattachés à un projet sont consultables depuis sa fiche.
 - **Activité** permet de parcourir tout le journal par pages, de filtrer par type et par assistant et de rechercher un texte. Ouvre un événement pour lire son message complet, notamment en cas d’erreur. Le même écran présente les tokens, la dépense estimée, les réservations et le contexte du Master.
 
+Dans **Activité**, sélectionne le type **Appel IA** et ouvre une ligne pour lire le prompt, la requête complète (instructions, historique, outils proposés et paramètres), la réponse intégrale du fournisseur et les tokens d’entrée et de sortie. Le détail reste consultable si le fournisseur renvoie une erreur. Les appels antérieurs à l’enregistrement des prompts conservent les informations disponibles à l’époque.
+
+Un identifiant **Appel IA** correspond à un tour du modèle. Par exemple, quand le Master consulte l’agenda, le premier tour demande l’outil et le suivant reçoit les créneaux et rédige la réponse. **Voir cet appel et ses outils** regroupe les événements d’un tour. **Voir toute l’exécution** retrouve le déclencheur et l’ensemble des tours associés au même message, réveil ou travail délégué. Ouvre un appel d’outil pour consulter son rôle, ses arguments et son résultat ou son erreur. L’événement de fin additionne les tokens et signale les appels dont la consommation reste inconnue.
+
 ## Activer un fournisseur
 
 Copier `.env.example` dans `.env`. Renseigner la clé correspondante et déclarer les modèles autorisés dans `MODEL_CATALOG`, sous forme d’un tableau JSON sur une seule ligne. Chaque entrée utilise les propriétés suivantes.
@@ -88,7 +92,7 @@ Le nom `@…` de ton bot est public. Une fois `TELEGRAM_CHAT_ID` configuré, le 
 
 ## Stockage et vérifications
 
-Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique, la file de travail et les réservations afin qu’une opération soit enregistrée en une seule fois. Le programme électronique source est lu à la demande. Les services web et worker utilisent les composants Symfony HttpFoundation et Console. L’interface de cette version est destinée à un usage personnel en boucle locale.
+Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. Les services web et worker utilisent les composants Symfony HttpFoundation et Console. L’interface de cette version est destinée à un usage personnel en boucle locale.
 
 ```sh
 docker compose run --rm --no-deps backend php bin/console atelier:verify

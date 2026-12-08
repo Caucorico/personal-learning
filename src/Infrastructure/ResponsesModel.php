@@ -10,17 +10,16 @@ final class ResponsesModel implements Model
 {
     public function __construct(private string $base, private string $key, private ?\Closure $post = null) {}
 
-    public function respond(array $config, string $system, array $history, array $tools): array
+    public function respond(array $config, string $system, array $history, array $tools, ?\Closure $trace = null): array
     {
         $functions = [];
         foreach ($tools as $t) {
             $functions[] = ['type'=>'function','name'=>$t['name'],'description'=>$t['description'],'parameters'=>$t['inputSchema'],'strict'=>false];
         }
-        $post = $this->post ?? Http::json(...);
-        $r = $post($this->base.'/responses', ['Authorization: Bearer '.$this->key], [
+        $r = Http::json($this->base.'/responses', ['Authorization: Bearer '.$this->key], [
             'model'=>$config['name'],'instructions'=>$system,'input'=>$history,'tools'=>$functions,
             'max_output_tokens'=>$config['output'],'store'=>false,
-        ]);
+        ],$trace,$this->post);
         if (!isset($r['output']) || !is_array($r['output'])) {
             throw new RuntimeException('Réponse de modèle illisible.');
         }

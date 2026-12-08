@@ -3,10 +3,13 @@ declare(strict_types=1);
 
 namespace Atelier\Application;
 
+use Atelier\Port\StateStore;
 use DomainException;
 
 final class ConsoleView
 {
+    private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot','preference'=>'set_preference'];
+
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
     /** Only publications are returned to the browser. Mission threads and model requests stay internal. */
@@ -74,7 +77,7 @@ final class ConsoleView
 
     public function events(array $s, array $query): array
     {
-        $filters = ['kind'=>'', 'agent'=>'', 'q'=>''];
+        $filters = ['kind'=>'', 'agent'=>'', 'q'=>'', 'model_call'=>'', 'job'=>''];
         foreach ($filters as $key=>$default) {
             $value = $query[$key] ?? $default;
             if (!is_string($value) || mb_strlen($value) > 250) {
@@ -95,11 +98,15 @@ final class ConsoleView
             $event = $s['events'][$i];
             $kinds[$event['kind']] = true;
             if (($filters['kind'] !== '' && $event['kind'] !== $filters['kind'])
-                || ($filters['agent'] !== '' && $event['agent'] !== $filters['agent'])) {
+                || ($filters['agent'] !== '' && $event['agent'] !== $filters['agent'])
+                || ($filters['job'] !== '' && ($event['details']['job'] ?? '') !== $filters['job'])
+                || ($filters['model_call'] !== '' && ($event['details']['model_call'] ?? '') !== $filters['model_call'])) {
                 continue;
             }
             if ($filters['q'] !== '') {
                 $text = $event['text']."\n".implode("\n", $event['details'] ?? []);
+                $text .= "\n".implode("\n", $s['toolTraces'][$i+1] ?? []);
+                $text .= "\n".($s['usage'][$event['details']['model_call'] ?? '']['error'] ?? '');
                 if (mb_stripos($text,$filters['q']) === false) {
                     continue;
                 }
@@ -112,15 +119,83 @@ final class ConsoleView
         $page = min($page,$pages);
         $items = [];
         foreach (array_slice($matches,($page-1)*$size,$size) as $index) {
-            $items[] = ['id'=>$index+1] + $s['events'][$index];
+            $event = $s['events'][$index];
+            $details = $event['details'] ?? [];
+            $job = $s['jobs'][$details['job'] ?? ''] ?? null;
+            if ($job !== null) {
+                $details += ['trigger'=>$job['kind'],'channel'=>$job['origin'] ?? null];
+            }
+            $tool = $details['tool'] ?? (in_array($event['kind'],['outil','mcp'],true) ? $event['text'] : null);
+            if ($tool !== null) {
+                $details += ['tool'=>$tool,'description'=>Tools::description($tool)];
+                $event['has_trace'] = isset($s['toolTraces'][$index+1]);
+            } elseif ($event['kind'] === 'ia') {
+                $event['has_trace'] = !empty($details['model_trace']);
+            } elseif (isset($details['job']) && !isset($details['model_calls'])
+                && in_array($event['kind'],['fin','interruption','erreur'],true)) {
+                $details += Budget::executionTokens($s,$details['job']);
+            }
+            $usage = $s['usage'][$details['model_call'] ?? ''] ?? null;
+            if ($usage !== null) {
+                $details['model'] = $usage['model'];
+                $details['input_tokens'] = $usage['input'] ?? null;
+                $details['output_tokens'] = $usage['output'] ?? null;
+                if ($event['kind'] === 'ia') {
+                    $details['outcome'] = match (true) {
+                        isset($usage['error']) => 'Échec',
+                        $usage['status'] === 'recorded', !empty($usage['uncertain']) => 'Terminé',
+                        ($s['jobs'][$usage['job']]['status'] ?? '') === 'running' => 'En cours',
+                        default => 'Sans confirmation',
+                    };
+                    if (isset($usage['error'])) {
+                        $details['error'] = $usage['error'];
+                    }
+                }
+            }
+            $items[] = ['id'=>$index+1,'details'=>$details] + $event;
         }
         $kinds = array_keys($kinds);
         sort($kinds);
         return compact('items','total','page','pages','until','latest','kinds');
     }
 
+    public function eventTrace(StateStore $store, int $id): ?array
+    {
+        $s = $store->read();
+        $event = $s['events'][$id-1] ?? null;
+        if ($event === null) {
+            return null;
+        }
+        if ($event['kind'] === 'ia') {
+            if (empty($event['details']['model_trace'])) {
+                return null;
+            }
+            $call = $event['details']['model_call'];
+            $usage = $s['usage'][$call];
+            $pending = $usage['status'] === 'held' && empty($usage['uncertain'])
+                && ($s['jobs'][$usage['job']]['status'] ?? '') === 'running';
+            return $store->modelBodies($call) + ['kind'=>'ia','pending'=>$pending,'error'=>$usage['error'] ?? null];
+        }
+        $trace = $s['toolTraces'][$id] ?? null;
+        return $trace === null ? null : [
+            'arguments'=>json_decode($trace['arguments'],false,512,JSON_THROW_ON_ERROR),
+            'response'=>json_decode($trace['response'],false,512,JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    public function submitAction(StateStore $store, string $action, array $args): mixed
+    {
+        if (isset(self::ACTION_TOOLS[$action])) {
+            return $this->tools->invoke($store,'master',self::ACTION_TOOLS[$action],$args,'Interface web');
+        }
+        return $store->change(fn(&$s)=>$this->act($s,$action,$args));
+    }
+
     public function act(array &$s, string $action, array $a): mixed
     {
+        if (isset(self::ACTION_TOOLS[$action])) {
+            return $this->tools->run($s,'master',self::ACTION_TOOLS[$action],$a);
+        }
         switch ($action) {
             case 'reconcile':
                 Budget::reconcile($s,(string)($a['id'] ?? ''),Catalog::money($a['amount'] ?? ''));
@@ -174,13 +249,6 @@ final class ConsoleView
             case 'wake':
                 Workspace::wake($s,time());
                 return true;
-            case 'project':
-            case 'session':
-            case 'slot':
-            case 'postpone':
-            case 'preference':
-                $tool = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot','preference'=>'set_preference'][$action];
-                return $this->tools->run($s,'master',$tool,$a);
         }
         throw new DomainException('Action inconnue.');
     }

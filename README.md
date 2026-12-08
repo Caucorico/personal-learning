@@ -1,6 +1,6 @@
 # Atelier personnel
 
-Application personnelle sous Docker, avec un serveur PHP utilisant des composants Symfony dans `backend/`. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
+Application personnelle sous Docker, avec une interface React dans `frontend/` et un serveur PHP utilisant des composants Symfony dans `backend/`. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
 
 ## Premier lancement
 
@@ -11,6 +11,8 @@ docker compose up -d --build
 ```
 
 Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le plafond initial de **0 USD** permettent de découvrir l’application sans clé API. Envoie un message dans **Aujourd’hui**. Il apparaît dans le salon Général, le worker consulte l’agenda avec un outil et la réponse arrive dans ce même salon. Le simulateur sait effectuer cette démonstration et terminer un réveil silencieusement. Pour discuter librement et confier des missions autonomes au Master, configure un modèle distant.
+
+L’interface synchronise les données toutes les trois secondes quand l’onglet est visible. Docker compile le JavaScript et les styles de `frontend/` avec esbuild et npm. Pour appliquer une modification du frontend, reconstruis le service web avec `docker compose up -d --build --no-deps backend`.
 
 - **Projets** donne accès aux 365 leçons du parcours électronique, à leurs activités et consignes d’origine. Tu peux créer un projet libre ou consigner plusieurs séances sur la même leçon. Les dates pédagogiques du fichier source ne créent aucun rendez-vous dans ton agenda.
 - **Agenda** permet de fixer un créneau ponctuel, quotidien ou hebdomadaire et de reporter une occurrence.

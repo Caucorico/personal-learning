@@ -26,6 +26,51 @@ final class JsonStore implements StateStore
         return $this->access(LOCK_EX, $operation);
     }
 
+    private function modelBodyPath(string $call, string $part): string
+    {
+        if (!preg_match('/^[a-f0-9]{16}$/D',$call) || !in_array($part,['request','response'],true)) {
+            throw new \InvalidArgumentException('Référence de trace IA invalide.');
+        }
+        return $this->dir.'/model-traces/'.$call.'.'.$part;
+    }
+
+    public function writeModelBody(string $call, string $part, string $body): void
+    {
+        $path = $this->modelBodyPath($call,$part);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !mkdir($dir,0770,true) && !is_dir($dir)) {
+            throw new RuntimeException('Création du répertoire des traces IA impossible.');
+        }
+        self::replaceFile($path,$body);
+    }
+
+    public function modelBodies(string $call): array
+    {
+        $bodies = [];
+        foreach (['request','response'] as $part) {
+            $path = $this->modelBodyPath($call,$part);
+            $bodies[$part] = is_file($path) ? file_get_contents($path) : null;
+            if ($bodies[$part] === false) {
+                throw new RuntimeException('Lecture de la trace IA impossible.');
+            }
+        }
+        return $bodies;
+    }
+
+    private static function replaceFile(string $path, string $data): void
+    {
+        $tmp = tempnam(dirname($path), 'commit-');
+        try {
+            if ($tmp === false || file_put_contents($tmp,$data) !== strlen($data) || !rename($tmp,$path)) {
+                throw new RuntimeException('Écriture atomique impossible.');
+            }
+        } finally {
+            if ($tmp && is_file($tmp)) {
+                unlink($tmp);
+            }
+        }
+    }
+
     private function access(int $mode, ?callable $operation): mixed
     {
         $lock = fopen($this->dir.'/state.lock', 'c');
@@ -47,16 +92,7 @@ final class JsonStore implements StateStore
             }
             $encoded = json_encode($state, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if ($encoded !== $raw) {
-                $tmp = tempnam($this->dir, 'commit-');
-                try {
-                    if ($tmp === false || file_put_contents($tmp, $encoded) !== strlen($encoded) || !rename($tmp, $file)) {
-                        throw new RuntimeException('Écriture atomique impossible.');
-                    }
-                } finally {
-                    if ($tmp && is_file($tmp)) {
-                        unlink($tmp);
-                    }
-                }
+                self::replaceFile($file,$encoded);
             }
             return $result;
         } finally {

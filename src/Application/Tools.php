@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace Atelier\Application;
 
 use Atelier\Port\Program;
+use Atelier\Port\StateStore;
 use DomainException;
+use Throwable;
 
 final class Tools
 {
@@ -36,6 +38,46 @@ final class Tools
     private const MASTER_ONLY = ['create_agent','delegate_task','set_preference','save_project','save_lesson','set_slot','postpone_slot','send_message'];
 
     public function __construct(private Program $program, private bool $telegramEnabled) {}
+
+    public static function description(string $name): ?string
+    {
+        return self::DEFINITIONS[$name][0] ?? null;
+    }
+
+    /** A successful tool mutation and its trace commit together. A failed mutation rolls back. */
+    public function invoke(StateStore $store, string $agent, string $name, mixed $arguments, string $source,
+        array $context = [], ?string $mission = null, ?string $refusal = null): mixed
+    {
+        $details = ['tool'=>$name,'description'=>self::description($name),'source'=>$source] + $context;
+        $record = static function (array &$s, mixed $response, ?Throwable $error = null) use ($agent,$name,$arguments,$details,$mission,$source): void {
+            $kind = $source === 'MCP' ? 'mcp' : 'outil';
+            if ($error !== null) {
+                $kind = 'erreur';
+                $details['error'] = $error->getMessage();
+            }
+            Workspace::event($s,$kind,$error === null ? $name : 'Échec de l’appel d’outil',$agent,$mission,$details);
+            // JSON preserves the tool's types (notably an empty object) across storage reloads.
+            $s['toolTraces'][count($s['events'])] = [
+                'arguments'=>Engine::json($arguments === [] ? (object)[] : $arguments),
+                'response'=>Engine::json($response),
+            ];
+        };
+        try {
+            return $store->change(function (&$s) use ($agent,$name,$arguments,$record,$refusal) {
+                if ($refusal !== null) {
+                    throw new DomainException($refusal);
+                }
+                $value = $this->run($s,$agent,$name,$arguments);
+                $record($s,$value);
+                return $value;
+            });
+        } catch (Throwable $error) {
+            $store->change(static function (&$s) use ($record,$error) {
+                $record($s,['error'=>$error->getMessage()],$error);
+            });
+            throw $error;
+        }
+    }
 
     public function definitions(string $agent): array
     {

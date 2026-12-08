@@ -11,7 +11,7 @@ return static function (Bootstrap $app, callable $check): void {
         public array $seen = [];
         public string $assistant = '';
         public function __construct(private string $project) {}
-        public function respond(array $config,string $system,array $history,array $tools): array
+        public function respond(array $config,string $system,array $history,array $tools,?\Closure $trace = null): array
         {
             $c = json_decode($history[0]['content'],true);
             $trigger = $c['trigger'];

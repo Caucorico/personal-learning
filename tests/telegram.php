@@ -75,7 +75,7 @@ return static function (Bootstrap $app, callable $check): void {
     $model = new class implements Model {
         public array $contexts = [];
         public array $tools = [];
-        public function respond(array $config,string $system,array $history,array $tools): array
+        public function respond(array $config,string $system,array $history,array $tools,?\Closure $trace = null): array
         {
             $context = json_decode($history[0]['content'],true);
             $channel = $context['channel'];

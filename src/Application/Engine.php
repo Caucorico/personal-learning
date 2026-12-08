@@ -22,7 +22,8 @@ final class Engine
             foreach ($s['jobs'] as $id=>$job) {
                 if ($job['status'] === 'running') {
                     $s['jobs'][$id]['status'] = 'interrupted';
-                    Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],['job'=>$id]);
+                    Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],
+                        ['job'=>$id]+Budget::executionTokens($s,$id));
                 }
                 if ($job['status'] === 'queued' && ($chosen === null || $job['kind'] === 'user')) {
                     $chosen = $id;
@@ -66,7 +67,7 @@ final class Engine
             if (($context['job'] ?? null) === $id) {
                 $details['model'] = $context['model'];
             }
-            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details);
+            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details+Budget::executionTokens($s,$id));
         });
         return true;
     }
@@ -100,17 +101,22 @@ final class Engine
                 $activeModel = $modelId;
             }
             $estimated = (int)ceil(strlen(self::json([$system,$history,$definitions]))/3);
-            $usageId = $this->store->change(static function (&$s) use ($agent,$modelId,$cfg,$estimated,$id) {
+            $usageId = $this->store->change(static function (&$s) use ($agent,$modelId,$cfg,$estimated,$id,$round,$job) {
                 $s['contexts'][$agent] = ['model'=>$modelId,'window'=>$cfg['context'],'input_estimate'=>$estimated,
                     'output_reserved'=>$cfg['output'],'remaining_estimate'=>max(0,$cfg['context']-$estimated-$cfg['output']),
                     'at'=>date(DATE_ATOM),'job'=>$id];
-                return Budget::reserve($s,$agent,$modelId,$cfg,$id);
+                $usageId = Budget::reserve($s,$agent,$modelId,$cfg,$id);
+                Workspace::event($s,'ia','Appel au modèle',$agent,$job['mission'],
+                    ['job'=>$id,'model_call'=>$usageId,'round'=>$round+1,'model'=>$modelId,'source'=>$cfg['provider'],'model_trace'=>true]);
+                return $usageId;
             });
             try {
-                $answer = $adapter->respond($cfg,$system,$history,$definitions);
+                $answer = $adapter->respond($cfg,$system,$history,$definitions,
+                    fn(string $part,string $body)=>$this->store->writeModelBody($usageId,$part,$body));
             } catch (Throwable $e) {
-                $this->store->change(static function (&$s) use ($usageId,$cfg) {
+                $this->store->change(static function (&$s) use ($usageId,$cfg,$e) {
                     Budget::settle($s,$usageId,$cfg,null);
+                    $s['usage'][$usageId]['error'] = $e->getMessage();
                 });
                 throw $e;
             }
@@ -133,14 +139,9 @@ final class Engine
             }
             foreach ($answer['calls'] as $call) {
                 try {
-                    if (!isset($available[$call['name']])) {
-                        throw new \DomainException('Outil indisponible pour cette conversation.');
-                    }
-                    $result = $this->store->change(function (&$s) use ($call,$agent,$job,$id) {
-                        $result = $this->tools->run($s,$agent,$call['name'],$call['args']);
-                        Workspace::event($s,'outil',$call['name'],$agent,$job['mission'],['job'=>$id]);
-                        return $result;
-                    });
+                    $result = $this->tools->invoke($this->store,$agent,$call['name'],$call['args'],'IA',
+                        ['job'=>$id,'model_call'=>$usageId,'call_id'=>$call['id']],$job['mission'],
+                        isset($available[$call['name']]) ? null : 'Outil indisponible pour cette conversation.');
                     if (in_array($call['name'],['send_message','post_to_room'],true)) {
                         $published = $published || ($onTelegram
                             ? ($result['channel'] ?? null) === 'telegram'
@@ -148,9 +149,6 @@ final class Engine
                     }
                 } catch (\DomainException|\TypeError $e) {
                     $result = ['error'=>$e->getMessage()];
-                    $this->store->change(static function (&$s) use ($call,$agent,$job,$id,$result) {
-                        Workspace::event($s,'erreur','Échec de l’appel d’outil',$agent,$job['mission'],['tool'=>$call['name'],'job'=>$id]+$result);
-                    });
                 }
                 $output = self::json($result);
                 $history[] = $adapter->result($call['id'],$output);

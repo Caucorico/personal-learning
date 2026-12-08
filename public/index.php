@@ -38,6 +38,11 @@ try {
         $response = new JsonResponse($view->snapshot($app->store->read(),$request->query->get('events') === 'preview' ? 4 : 200));
     } elseif ($path === '/api/events' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->events($app->store->read(),$request->query->all()));
+    } elseif (preg_match('~^/api/events/([1-9][0-9]*)/trace$~D',$path,$match) && $request->isMethod('GET')) {
+        $trace = $view->eventTrace($app->store,(int)$match[1]);
+        $response = $trace === null
+            ? new JsonResponse(['error'=>'Trace indisponible pour cet événement.'],404)
+            : JsonResponse::fromJsonString(json_encode($trace,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE));
     } elseif ($path === '/api/telegram' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->telegramMessages($app->store->read()));
     } elseif ($path === '/api/usage' && $request->isMethod('GET')) {
@@ -54,7 +59,7 @@ try {
             return;
         }
         $body = $request->toArray();
-        $value = $app->store->change(fn(&$s)=>$view->act($s,$body['action'] ?? '',$body['args'] ?? []));
+        $value = $view->submitAction($app->store,$body['action'] ?? '',$body['args'] ?? []);
         $response = new JsonResponse(['result'=>$value]);
     } else {
         $response = new Response('Page inconnue.',404);

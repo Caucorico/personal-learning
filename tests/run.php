@@ -76,7 +76,7 @@ require_once dirname(__DIR__).'/vendor/autoload.php';
         });
         $fake = new class implements Model {
             public int $calls=0;
-            public function respond(array $config,string $system,array $history,array $tools): array { ++$this->calls; throw new RuntimeException('Aucun appel attendu.'); }
+            public function respond(array $config,string $system,array $history,array $tools,?\Closure $trace = null): array { ++$this->calls; throw new RuntimeException('Aucun appel attendu.'); }
             public function result(string $callId,string $output): array { return []; }
         };
         (new Engine($app->store,$app->tools,$catalog,fn()=>$fake))->next();
@@ -108,12 +108,15 @@ require_once dirname(__DIR__).'/vendor/autoload.php';
         $posted = $tool('post_to_room',$proposal);
         $check($tool('post_to_room',$proposal)['message'] === $posted['message'],'proposition de créneau idempotente');
         (require __DIR__.'/agents.php')($app,$check);
+        (require __DIR__.'/activity.php')($app,$check);
         (require __DIR__.'/adapters.php')($check);
         (require __DIR__.'/parallel.php')($check);
         (require __DIR__.'/http.php')($check);
         (require __DIR__.'/telegram.php')($app,$check);
         echo "$i vérifications réussies.".PHP_EOL;
     } finally {
+        foreach (glob($dir.'/model-traces/*') ?: [] as $file) { unlink($file); }
+        if (is_dir($dir.'/model-traces')) { rmdir($dir.'/model-traces'); }
         foreach (glob($dir.'/*') ?: [] as $file) { unlink($file); }
         if (is_dir($dir)) { rmdir($dir); }
     }

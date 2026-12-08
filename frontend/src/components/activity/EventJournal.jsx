@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useState } from 'react';
-import { request, useResource } from './api';
-import { Budget, Chip, Empty, Link, Panel, Pending, Row, SelectField, agentName, date, fmt, modelName, usd } from './ui';
+import { Fragment, useState } from 'react';
+import { useResource } from '../../hooks/useResource';
+import { agentName, date, fmt, modelName } from '../../utils/format';
+import { Empty, Link, Panel, Pending, SelectField } from '../ui';
+import { EventTrace } from './EventTrace';
 
 const kindLabel = kind => ({ ia: 'Appel IA', mcp: 'MCP', telegram: 'Telegram' }[kind] || kind.charAt(0).toUpperCase() + kind.slice(1));
 const triggerLabel = trigger => ({
@@ -10,81 +12,6 @@ const triggerLabel = trigger => ({
     submit_result: 'Remise de bilan',
     message_agent: 'Échange interne'
 }[trigger] || trigger);
-
-function readableJson(value) {
-    if (typeof value === 'string') {
-        try { value = JSON.parse(value); } catch { return value; }
-    }
-    return JSON.stringify(value, null, 2);
-}
-
-function ModelTrace({ trace }) {
-    let prompt = trace.pending ? 'Préparation de la requête…' : 'Requête indisponible.';
-    if (trace.request !== null) {
-        try {
-            const payload = JSON.parse(trace.request);
-            const messages = (payload.input ?? payload.messages ?? []).map(item =>
-                typeof item.content === 'string' ? item.role + '\n' + readableJson(item.content) : readableJson(item));
-            prompt = [payload.instructions ?? payload.system, ...messages].join('\n\n');
-        } catch {
-            prompt = trace.request;
-        }
-    }
-
-    let response = readableJson(trace.response);
-    if (trace.response === null) {
-        response = trace.pending ? 'En attente de la réponse…' : 'Aucune réponse enregistrée.';
-    } else if (trace.response === '') {
-        response = 'Le fournisseur a renvoyé un corps vide.';
-    }
-    return <>
-        <h3>Prompt</h3><pre>{prompt}</pre>
-        {trace.request !== null && <details><summary>Requête complète (JSON)</summary><pre>{trace.request}</pre></details>}
-        <h3>Réponse complète</h3>
-        {trace.error && <p>{trace.error}</p>}
-        <pre>{response}</pre>
-        {trace.response && <details><summary>Corps brut reçu</summary><pre>{trace.response}</pre></details>}
-    </>;
-}
-
-function EventTrace({ id, open }) {
-    const [trace, setTrace] = useState(null);
-    const [error, setError] = useState('');
-    const pending = trace === null || trace.pending === true;
-
-    useEffect(() => {
-        if (!open || !pending) return;
-        const controller = new AbortController();
-        const { signal } = controller;
-        let timer;
-
-        async function load() {
-            try {
-                const data = await request('/api/events/' + id + '/trace', { signal });
-                if (signal.aborted) return;
-                setTrace(data);
-                if (data.pending) timer = setTimeout(load, 2500);
-            } catch (failure) {
-                if (!signal.aborted) setError(failure.message);
-            }
-        }
-
-        setError('');
-        load();
-        return () => {
-            clearTimeout(timer);
-            controller.abort();
-        };
-    }, [id, open, pending]);
-
-    return <div className="journal-trace" aria-live="polite">
-        {error && <p className="warn">{error} Referme puis rouvre cet événement pour réessayer.</p>}
-        {trace ? (trace.kind === 'ia' ? <ModelTrace trace={trace} /> : <>
-            <h3>Arguments</h3><pre>{JSON.stringify(trace.arguments, null, 2)}</pre>
-            <h3>Réponse de l’outil</h3><pre>{JSON.stringify(trace.response, null, 2)}</pre>
-        </>) : !error && 'Chargement de l’appel…'}
-    </div>;
-}
 
 function EventRow({ event, state, onToggle }) {
     const [open, setOpen] = useState(false);
@@ -175,7 +102,7 @@ function JournalFilters({ log, query, state }) {
     </>;
 }
 
-function EventJournal({ state, search, revision }) {
+export function EventJournal({ state, search, revision }) {
     const query = new URLSearchParams(search);
     const [reading, setReading] = useState(null);
     const { data: log, error } = useResource('/api/events?' + query, { revision: reading?.revision ?? revision });
@@ -212,60 +139,4 @@ function EventJournal({ state, search, revision }) {
             </nav>}
         </>}
     </Panel>;
-}
-
-function Context({ state }) {
-    const context = state.context;
-    if (!context) return <Empty>La première requête du Master alimentera cette estimation.</Empty>;
-    const input = context.input_reported ?? context.input_estimate;
-    return <>
-        <div className="money">≈ {fmt.format(context.remaining_estimate)}</div>
-        <p className="muted mini">tokens disponibles sur {fmt.format(context.window)}</p>
-        <progress className="progress" max={context.window} value={Math.min(context.window, context.output_reserved + input)} />
-        <small>{context.input_reported === undefined && '≈ '}{fmt.format(input)} en entrée · {fmt.format(context.output_reserved)} réservés en sortie<br />
-            {modelName(state, context.model)} · {date(state, context.at, { hour: '2-digit', minute: '2-digit' })}</small>
-    </>;
-}
-
-const periods = { budget: 'Période du budget', today: 'Aujourd’hui', month: 'Ce mois', previous: 'Mois précédent', all: 'Depuis le début' };
-const usageHeaders = ['Agent', 'Modèle', 'Appels', 'Entrée', 'Sortie', 'Coût estimé'];
-
-function Usage({ state, period, setPeriod, revision }) {
-    const { data, error } = useResource(period === 'budget' ? null : '/api/usage?period=' + period, { revision });
-    const totals = period === 'budget' ? state.budget.by_agent_model : data;
-    const picker = <select id="usage-period" aria-label="Période de consommation" value={period} onChange={event => setPeriod(event.target.value)}>
-        {Object.entries(periods).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-    </select>;
-    return <Panel title="Consommation par agent" side={picker}>
-        {(error || !totals) && <Pending error={error} />}
-        {totals && (totals.length ? <div className="tablewrap"><table>
-            <thead><tr>{usageHeaders.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{totals.map(row => {
-                const suffix = row.unknown_tokens ? ' + inconnu' : '';
-                return <tr key={row.agent + '|' + row.model}>
-                    <td>{agentName(state, row.agent)}</td><td>{row.model}</td><td>{fmt.format(row.calls)}</td>
-                    <td>{fmt.format(row.input) + suffix}</td><td>{fmt.format(row.output) + suffix}</td><td>{usd(row.cost)}</td>
-                </tr>;
-            })}</tbody>
-        </table></div> : <Empty>Aucun appel comptabilisé.</Empty>)}
-    </Panel>;
-}
-
-export function Activity({ state, search, openForm, period, setPeriod }) {
-    const revision = JSON.stringify([state.eventCount, state.budget, state.context, state.holds, state.now.slice(0, 10)]);
-    return <div className="stack">
-        <div className="grid">
-            <Panel title="Budget de la période"><Budget state={state} /></Panel>
-            <Panel title="Contexte du Master"><Context state={state} /></Panel>
-        </div>
-        <EventJournal key={search} state={state} search={search} revision={revision} />
-        <Usage state={state} period={period} setPeriod={setPeriod} revision={revision} />
-        {state.holds.length > 0 && <Panel title="Réservations en attente">
-            {state.holds.map(hold => <Row key={hold.id} title={agentName(state, hold.agent) + ' · ' + usd(hold.reserved)}
-                description={modelName(state, hold.model) + ' · ' + date(state, hold.at)}
-                side={hold.can_reconcile
-                    ? <button type="button" className="secondary" onClick={() => openForm('reconcile', hold.id)}>Rapprocher</button>
-                    : <Chip>En cours</Chip>} />)}
-        </Panel>}
-    </div>;
 }

@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createRoot } from 'react-dom/client';
-import { action, useResource } from './api';
-import { ActionDialog, actionForm } from './action-dialog';
-import { Activity } from './activity';
-import { Agenda, Agents, Home, Projects, Rooms, Settings, Telegram, Work } from './pages';
-import { Pending, date } from './ui';
-import './app.css';
+import { action } from './api/client';
+import { ActionDialog } from './components/forms/ActionDialog';
+import { actionForm } from './components/forms/actionForm';
+import { Pending } from './components/ui';
+import { useResource } from './hooks/useResource';
+import { Activity } from './pages/Activity';
+import { Agenda } from './pages/Agenda';
+import { Agents } from './pages/Agents';
+import { Home } from './pages/Home';
+import { Projects } from './pages/Projects';
+import { Rooms } from './pages/Rooms';
+import { Settings } from './pages/Settings';
+import { Telegram } from './pages/Telegram';
+import { Work } from './pages/Work';
+import { date } from './utils/format';
 
 const pages = {
     today: ['Aujourd’hui', '◐', 'project', '＋ Nouveau projet'],
@@ -40,7 +48,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     }
 }
 
-function App() {
+export function App() {
     const hash = useSyncExternalStore(subscribeToHash, getHash);
     const [path, search = ''] = hash.slice(1).split('?');
     const [requested, id, lesson] = path.split('/');
@@ -114,5 +122,3 @@ function App() {
         <div id="notice" role="status" aria-live="polite">{notice?.text}</div>
     </>;
 }
-
-createRoot(document.getElementById('atelier-root')).render(<App />);

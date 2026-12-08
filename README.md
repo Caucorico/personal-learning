@@ -1,6 +1,6 @@
 # Atelier personnel
 
-Application personnelle en PHP sous Docker. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
+Application personnelle sous Docker, avec un serveur PHP utilisant des composants Symfony dans `backend/`. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
 
 ## Premier lancement
 

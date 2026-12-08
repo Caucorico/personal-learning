@@ -1,7 +1,7 @@
 /.env
 /.env.*
 !/.env.example
-/vendor/
+/backend/vendor/
 /var/
 state.json
 state.lock

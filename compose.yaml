@@ -14,11 +14,13 @@ x-app: &app
     TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
   volumes:
     - atelier-data:/var/lib/atelier
-    - ./src:/app/src:ro
-    - ./bin:/app/bin:ro
-    - ./public:/app/public:ro
-    - ./templates:/app/templates:ro
-    - ./tests:/app/tests:ro
+    - ./backend/src:/app/backend/src:ro
+    - ./backend/bin:/app/backend/bin:ro
+    - ./backend/public/index.php:/app/backend/public/index.php:ro
+    - ./public/app.css:/app/backend/public/app.css:ro
+    - ./public/app.js:/app/backend/public/app.js:ro
+    - ./backend/templates:/app/backend/templates:ro
+    - ./backend/tests:/app/backend/tests:ro
 services:
   backend:
     <<: *app

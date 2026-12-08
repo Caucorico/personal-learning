@@ -20,11 +20,12 @@ final class Bootstrap
 
     public function __construct(?string $dir = null)
     {
+        $root = dirname(__DIR__, 2);
         date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Europe/Paris');
-        $this->dir = $dir ?? (getenv('APP_DATA') ?: dirname(__DIR__).'/var');
+        $this->dir = $dir ?? (getenv('APP_DATA') ?: $root.'/var');
         $this->store = new JsonStore($this->dir, Workspace::initial());
         $this->catalog = new Catalog(getenv('MODEL_CATALOG') ?: '[]');
-        $this->program = new Curriculum(dirname(__DIR__).'/plan_electronique_advent_of_code_365_jours.json');
+        $this->program = new Curriculum($root.'/plan_electronique_advent_of_code_365_jours.json');
         $token = getenv('TELEGRAM_BOT_TOKEN');
         $chat = getenv('TELEGRAM_CHAT_ID');
         $this->telegram = $token ? new Telegram($this->store,$token,trim($chat ?: '')) : null;

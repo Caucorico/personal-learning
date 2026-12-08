@@ -16,7 +16,15 @@ try {
         return;
     }
     if (in_array($path,['/app.css','/app.js'],true)) {
-        (new Response(file_get_contents(__DIR__.$path),200,['Content-Type'=>$path === '/app.css' ? 'text/css' : 'application/javascript']))->send();
+        $asset = __DIR__.$path;
+        if (!is_file($asset)) {
+            (new Response('Ressource introuvable.',404))->send();
+            return;
+        }
+        (new Response(file_get_contents($asset),200,[
+            'Content-Type'=>$path === '/app.css' ? 'text/css' : 'application/javascript',
+            'Cache-Control'=>'no-cache',
+        ]))->send();
         return;
     }
     $app = new Bootstrap();

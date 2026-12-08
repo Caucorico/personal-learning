@@ -2,6 +2,8 @@
 /.env.*
 !/.env.example
 /backend/vendor/
+/frontend/node_modules/
+/frontend/dist/
 /var/
 state.json
 state.lock

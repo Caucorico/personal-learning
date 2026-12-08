@@ -33,7 +33,9 @@ return static function (callable $check): void {
         }
         $csrf=['Cookie: '.$cookie,'X-CSRF-Token: '.$match[1]];
         [$assets,$assetHeaders]=$http('/app.js');
-        $check(str_contains($assets,'function atelier()') && str_contains(implode(' ',$assetHeaders),'application/javascript'),'JavaScript servi par le routeur HTTP');
+        $check(str_contains($html,'id="atelier-root"') && str_contains($html,'src="/app.js"')
+            && is_string($assets) && str_contains($assets,'atelier-root') && str_contains($assets,'react-dom')
+            && str_contains(implode(' ',$assetHeaders),'application/javascript'),'application React servie par le routeur HTTP');
         [, $denied]=$http('/api/action','POST',[],['action'=>'wake']);
         $check(str_contains($denied[0],'403'),'action web protégée par CSRF');
         [, $origin]=$http('/api/state','GET',['Origin: https://example.invalid']);
@@ -78,7 +80,7 @@ return static function (callable $check): void {
         [$dashboard] = $http('/api/state');
         [, $write] = $http('/api/telegram','POST',[],['text'=>'exemple']);
         $rows = json_decode($monitor,true,512,JSON_THROW_ON_ERROR);
-        $check(str_contains($html,'href="#telegram"') && array_column($rows,'text') === ['Question privée Telegram','Réponse privée Telegram']
+        $check(array_column($rows,'text') === ['Question privée Telegram','Réponse privée Telegram']
             && $rows[1]['delivery'] === ['queued'] && !str_contains($dashboard,'privée Telegram') && str_contains($write[0],'404'),
             'historique Telegram consultable uniquement sur la page dédiée en lecture seule');
 

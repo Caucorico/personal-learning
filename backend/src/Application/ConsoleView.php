@@ -131,9 +131,12 @@ final class ConsoleView
                 $event['has_trace'] = isset($s['toolTraces'][$index+1]);
             } elseif ($event['kind'] === 'ia') {
                 $event['has_trace'] = !empty($details['model_trace']);
-            } elseif (isset($details['job']) && !isset($details['model_calls'])
-                && in_array($event['kind'],['fin','interruption','erreur'],true)) {
-                $details += Budget::executionTokens($s,$details['job']);
+            } elseif (isset($details['job']) && in_array($event['kind'],['fin','interruption','erreur'],true)
+                && (!isset($details['model_calls'],$details['unpriced_calls']) || $details['unpriced_calls'] > 0)) {
+                $totals = Budget::executionTotals($s,$details['job']);
+                $details['job_cost'] = $totals['job_cost'];
+                $details['unpriced_calls'] = $totals['unpriced_calls'];
+                $details += $totals;
             }
             $usage = $s['usage'][$details['model_call'] ?? ''] ?? null;
             if ($usage !== null) {
@@ -141,6 +144,8 @@ final class ConsoleView
                 $details['input_tokens'] = $usage['input'] ?? null;
                 $details['output_tokens'] = $usage['output'] ?? null;
                 if ($event['kind'] === 'ia') {
+                    $details['cost'] = $usage['cost'] ?? null;
+                    $details['reconciled'] = !empty($usage['reconciled']);
                     $details['outcome'] = match (true) {
                         isset($usage['error']) => 'Échec',
                         $usage['status'] === 'recorded', !empty($usage['uncertain']) => 'Terminé',

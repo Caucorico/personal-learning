@@ -63,6 +63,10 @@ it('restitue le prompt et la réponse de chaque tour du simulateur', function ()
     expect($latest['has_trace'])->toBeTrue();
     expect($latest['details']['job'])->toBe($earliest['details']['job']);
     expect($latest['details']['model_call'])->not->toBe($earliest['details']['model_call']);
+    expect($latest['details']['cost'])->toBe(0);
+    $finished = $this->http->json('/api/events?kind=fin&job='.$latest['details']['job'])['items'][0]['details'];
+    expect($finished['job_cost'])->toBe(0);
+    expect($finished['unpriced_calls'])->toBe(0);
     expect($journal['body'])->not->toContain('Consulter mon agenda');
     expect($prompt['messages'])->toHaveCount(2);
     expect($prompt['messages'][1]['id'])->toBe('agenda');

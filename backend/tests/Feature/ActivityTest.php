@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Application\{Catalog,ConsoleView,Engine,Workspace};
+use Atelier\Application\{Budget,Catalog,ConsoleView,Engine,Workspace};
 use Atelier\Infrastructure\ResponsesModel;
 
 beforeEach(function () {
@@ -66,6 +66,8 @@ it('rattache les deux outils d’un tour à un seul appel IA mesuré', function 
         ->toBe([$measured['model_call'], $measured['model_call']]);
     expect($measured['input_tokens'])->toBe(32);
     expect($measured['output_tokens'])->toBe(7);
+    expect($measured['cost'])->toBe(46);
+    expect($measured['reconciled'])->toBeFalse();
 });
 
 it('conserve le prompt et la réponse de chaque tour, avec les résultats d’outils', function () {
@@ -99,20 +101,42 @@ it('conserve les arguments et le message d’erreur d’un outil', function () {
     expect($response['error'])->toBe($error['details']['error']);
 });
 
-it('totalise les tokens mesurés et compte les appels sans compteurs', function () {
-    $finished = $this->events[array_search('fin', array_column($this->events, 'kind'), true)]['details'];
+it('totalise les tokens mesurés et les coûts connus dans l’événement de fin', function () {
+    $events = $this->state['events'];
+    $finished = $events[array_search('fin', array_column($events, 'kind'), true)]['details'];
     $unmeasured = $this->calls[0]['details'];
 
     expect($finished['model_calls'])->toBe(2);
     expect($finished['unmeasured_calls'])->toBe(1);
     expect($finished['job_input'])->toBe(32);
     expect($finished['job_output'])->toBe(7);
+    expect($finished['job_cost'])->toBe(46);
+    expect($finished['unpriced_calls'])->toBe(1);
     expect($unmeasured['input_tokens'])->toBeNull();
+    expect($unmeasured['cost'])->toBeNull();
     expect($unmeasured['outcome'])->toBe('Terminé');
+});
+
+it('restitue le coût rapproché d’un appel sans compteurs', function () {
+    $call = $this->calls[0]['details']['model_call'];
+    $store = $this->app->store;
+    $store->change(static fn (&$state) => Budget::reconcile($state, $call, 125));
+
+    $state = $store->read();
+    $details = $this->view->events($state, ['job' => $this->jobs[0], 'kind' => 'ia'])['items'][0]['details'];
+    $finished = $this->view->events($state, ['job' => $this->jobs[0], 'kind' => 'fin'])['items'][0]['details'];
+
+    expect($details['cost'])->toBe(125);
+    expect($details['reconciled'])->toBeTrue();
+    expect($details['input_tokens'])->toBeNull();
+    expect($finished['job_cost'])->toBe(171);
+    expect($finished['unpriced_calls'])->toBe(0);
+    expect($finished['unmeasured_calls'])->toBe(1);
 });
 
 it('distingue une panne de transport d’une réponse vide', function () {
     $event = $this->view->events($this->state, ['job' => $this->jobs[1], 'kind' => 'ia'])['items'][0];
+    $failed = $this->view->events($this->state, ['job' => $this->jobs[1], 'kind' => 'erreur'])['items'][0]['details'];
     $trace = $this->view->eventTrace($this->app->store, $event['id']);
 
     expect($event['details']['outcome'])->toBe('Échec');
@@ -121,13 +145,15 @@ it('distingue une panne de transport d’une réponse vide', function () {
     expect($trace['request'])->not->toBeNull();
     expect($trace['response'])->toBeNull();
     expect($trace['pending'])->toBeFalse();
+    expect($failed['job_cost'])->toBeNull();
+    expect($failed['unpriced_calls'])->toBe(1);
 });
 
-it('reconstitue la consommation d’une ancienne exécution', function () {
+it('reconstitue la consommation d’une ancienne exécution', function (array $recordedTokens) {
     $legacy = $this->state;
     $legacy['events'] = [[
         'at' => date(DATE_ATOM), 'kind' => 'fin', 'text' => 'Exécution terminée',
-        'agent' => 'master', 'mission' => null, 'details' => ['job' => $this->jobs[0]],
+        'agent' => 'master', 'mission' => null, 'details' => ['job' => $this->jobs[0]] + $recordedTokens,
     ]];
 
     $details = $this->view->events($legacy, [])['items'][0]['details'];
@@ -135,4 +161,9 @@ it('reconstitue la consommation d’une ancienne exécution', function () {
     expect($details['job_input'])->toBe(32);
     expect($details['job_output'])->toBe(7);
     expect($details['unmeasured_calls'])->toBe(1);
-});
+    expect($details['job_cost'])->toBe(46);
+    expect($details['unpriced_calls'])->toBe(1);
+})->with([
+    'sans compteurs' => [[]],
+    'avec compteurs' => [['model_calls' => 2, 'job_input' => 32, 'job_output' => 7, 'unmeasured_calls' => 1]],
+]);

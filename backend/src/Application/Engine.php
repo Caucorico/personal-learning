@@ -23,7 +23,7 @@ final class Engine
                 if ($job['status'] === 'running') {
                     $s['jobs'][$id]['status'] = 'interrupted';
                     Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],
-                        ['job'=>$id]+Budget::executionTokens($s,$id));
+                        ['job'=>$id]+Budget::executionTotals($s,$id));
                 }
                 if ($job['status'] === 'queued' && ($chosen === null || $job['kind'] === 'user')) {
                     $chosen = $id;
@@ -67,7 +67,7 @@ final class Engine
             if (($context['job'] ?? null) === $id) {
                 $details['model'] = $context['model'];
             }
-            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details+Budget::executionTokens($s,$id));
+            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details+Budget::executionTotals($s,$id));
         });
         return true;
     }

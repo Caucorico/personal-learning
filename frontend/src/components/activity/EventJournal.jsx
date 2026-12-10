@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { useResource } from '../../hooks/useResource';
-import { agentName, date, fmt, modelName } from '../../utils/format';
+import { agentName, date, fmt, modelName, usd } from '../../utils/format';
 import { Empty, Link, Panel, Pending, SelectField } from '../ui';
 import { EventTrace } from './EventTrace';
 
@@ -30,6 +30,10 @@ function EventRow({ event, state, onToggle }) {
             ? `${fmt.format(details.input_tokens)} en entrée + ${fmt.format(details.output_tokens)} en sortie = ${fmt.format(details.input_tokens + details.output_tokens)} au total`
             : (details.outcome === 'En cours' ? 'En attente' : 'Consommation inconnue')]);
     }
+    if (event.kind === 'ia') {
+        const cost = Number.isInteger(details.cost) ? usd(details.cost) : (details.outcome === 'En cours' ? 'En attente' : 'Inconnu');
+        fields.push([details.reconciled ? 'Coût confirmé' : 'Coût estimé', cost]);
+    }
     if (Number.isInteger(details.model_calls)) {
         fields.push(['Appels au modèle', fmt.format(details.model_calls)]);
         if (details.unmeasured_calls === 0 || details.unmeasured_calls < details.model_calls) {
@@ -37,6 +41,13 @@ function EventRow({ event, state, onToggle }) {
                 `${fmt.format(details.job_input)} en entrée + ${fmt.format(details.job_output)} en sortie = ${fmt.format(details.job_input + details.job_output)} au total`]);
         }
         if (details.unmeasured_calls) fields.push(['Appels sans compteurs', fmt.format(details.unmeasured_calls)]);
+        if (details.job_cost !== undefined) {
+            const cost = Number.isInteger(details.job_cost)
+                ? usd(details.job_cost) + (details.unpriced_calls ? ' (partiel)' : '')
+                : 'Inconnu';
+            fields.push(['Coût total de l’exécution', cost]);
+            if (details.unpriced_calls) fields.push(['Appels sans coût connu', fmt.format(details.unpriced_calls)]);
+        }
     }
     if (event.kind === 'erreur' || details.error) {
         if (details.error && details.error !== event.text) fields.push(['Événement', event.text]);
@@ -63,17 +74,15 @@ function EventRow({ event, state, onToggle }) {
         </summary>
         <dl>{fields.filter(([, value]) => value != null && value !== '').map(([key, value]) =>
             <Fragment key={key}><dt>{key}</dt><dd>{String(value)}</dd></Fragment>)}</dl>
-        {event.has_trace ? <EventTrace id={event.id} open={open} /> : event.has_trace === false && <p className="muted mini">
+        {event.has_trace ? <EventTrace id={event.id} open={open} collapsible={event.kind === 'ia'} /> : event.has_trace === false && <p className="muted mini">
             {event.kind === 'ia' ? 'Le prompt et la réponse de cet ancien appel n’ont pas été enregistrés.'
                 : 'Arguments et réponse non enregistrés pour cet appel.'}
         </p>}
-        {details.model_call && <Link to={'activity?model_call=' + encodeURIComponent(details.model_call)}>Voir cet appel et ses outils</Link>}
         {details.job && <Link to={'activity?job=' + encodeURIComponent(details.job)}>Voir toute l’exécution</Link>}
     </details>;
 }
 
 function JournalFilters({ log, query, state }) {
-    const call = query.get('model_call');
     const job = query.get('job');
     const types = Object.fromEntries(log.kinds.map(kind => [kind, kindLabel(kind)]));
     const agents = Object.fromEntries(Object.entries(state.agents).map(([id, agent]) => [id, agent.name]));
@@ -88,22 +97,21 @@ function JournalFilters({ log, query, state }) {
     }
 
     return <>
-        {call ? <p>Appel IA <code>{call}</code> · Un tour du modèle et les outils demandés pendant ce tour.</p>
-            : job && <p>Exécution <code>{job}</code> · Tous les tours et outils associés au même déclenchement.</p>}
+        {job && <p>Exécution <code>{job}</code> · Tous les tours et outils associés au même déclenchement.</p>}
         <form id="event-filters" onSubmit={filter}>
-            {call && <input type="hidden" name="model_call" value={call} />}
             {job && <input type="hidden" name="job" value={job} />}
             <SelectField name="kind" label="Type" options={{ '': 'Tous les types', ...types }} defaultValue={query.get('kind') || ''} />
             <SelectField name="agent" label="Assistant" options={{ '': 'Tous les assistants', ...agents }} defaultValue={query.get('agent') || ''} />
             <label>Rechercher<input type="search" name="q" maxLength={250} placeholder="Message, erreur, outil…" defaultValue={query.get('q') || ''} /></label>
             <button type="submit">Filtrer</button>
-            {['kind', 'agent', 'q', 'model_call', 'job'].some(key => query.get(key)) && <Link to="activity">Effacer les filtres</Link>}
+            {['kind', 'agent', 'q', 'job'].some(key => query.get(key)) && <Link to="activity">Effacer les filtres</Link>}
         </form>
     </>;
 }
 
 export function EventJournal({ state, search, revision }) {
     const query = new URLSearchParams(search);
+    query.delete('model_call');
     const [reading, setReading] = useState(null);
     const { data: log, error } = useResource('/api/events?' + query, { revision: reading?.revision ?? revision });
 

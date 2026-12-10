@@ -37,13 +37,15 @@ function ModelTrace({ trace }) {
     </>;
 }
 
-export function EventTrace({ id, open }) {
+export function EventTrace({ id, open, collapsible }) {
+    const [expanded, setExpanded] = useState(false);
     const [trace, setTrace] = useState(null);
     const [error, setError] = useState('');
     const pending = trace === null || trace.pending === true;
+    const visible = open && (!collapsible || expanded);
 
     useEffect(() => {
-        if (!open || !pending) return;
+        if (!visible || !pending) return;
         const controller = new AbortController();
         const { signal } = controller;
         let timer;
@@ -65,13 +67,22 @@ export function EventTrace({ id, open }) {
             clearTimeout(timer);
             controller.abort();
         };
-    }, [id, open, pending]);
+    }, [id, visible, pending]);
 
-    return <div className="journal-trace" aria-live="polite">
-        {error && <p className="warn">{error} Referme puis rouvre cet événement pour réessayer.</p>}
+    const content = <>
+        {error && <p className="warn">{error} Referme puis rouvre {collapsible ? 'ce bloc' : 'cet événement'} pour réessayer.</p>}
         {trace ? (trace.kind === 'ia' ? <ModelTrace trace={trace} /> : <>
             <h3>Arguments</h3><pre>{JSON.stringify(trace.arguments, null, 2)}</pre>
             <h3>Réponse de l’outil</h3><pre>{JSON.stringify(trace.response, null, 2)}</pre>
         </>) : !error && 'Chargement de l’appel…'}
+    </>;
+
+    return <div className="journal-trace" aria-live="polite">
+        {collapsible ? <details onToggle={event => {
+            if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
+        }}>
+            <summary>Prompt et réponse</summary>
+            {content}
+        </details> : content}
     </div>;
 }

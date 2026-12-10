@@ -7,22 +7,31 @@ use DomainException;
 
 final class Budget
 {
-    public static function executionTokens(array $s, string $job): array
+    public static function executionTotals(array $s, string $job): array
     {
-        $tokens = ['model_calls'=>0,'unmeasured_calls'=>0,'job_input'=>0,'job_output'=>0];
+        $totals = ['model_calls'=>0,'unmeasured_calls'=>0,'job_input'=>0,'job_output'=>0,
+            'job_cost'=>0,'unpriced_calls'=>0];
         foreach ($s['usage'] as $usage) {
             if ($usage['job'] !== $job) {
                 continue;
             }
-            ++$tokens['model_calls'];
+            ++$totals['model_calls'];
             if (isset($usage['input'],$usage['output'])) {
-                $tokens['job_input'] += $usage['input'];
-                $tokens['job_output'] += $usage['output'];
+                $totals['job_input'] += $usage['input'];
+                $totals['job_output'] += $usage['output'];
             } else {
-                ++$tokens['unmeasured_calls'];
+                ++$totals['unmeasured_calls'];
+            }
+            if (isset($usage['cost'])) {
+                $totals['job_cost'] += $usage['cost'];
+            } else {
+                ++$totals['unpriced_calls'];
             }
         }
-        return $tokens;
+        if ($totals['model_calls'] > 0 && $totals['unpriced_calls'] === $totals['model_calls']) {
+            $totals['job_cost'] = null;
+        }
+        return $totals;
     }
 
     public static function summary(array $s, string $agent, ?\DateTimeImmutable $from = null, ?\DateTimeImmutable $until = null): array

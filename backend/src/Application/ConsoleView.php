@@ -63,16 +63,28 @@ final class ConsoleView
 
     public function usage(array $s, string $period): array
     {
+        [$from,$until] = $this->usagePeriod($period);
+        return Budget::summary($s,'master',$from,$until)['by_agent_model'];
+    }
+
+    public function usageStatistics(array $s, string $period): array
+    {
+        [$from,$until] = $this->usagePeriod($period);
+        return Budget::usageByTrigger($s,$from,$until);
+    }
+
+    private function usagePeriod(string $period): array
+    {
         $today = new \DateTimeImmutable('today');
         $month = $today->modify('first day of this month');
-        [$from,$until] = match ($period) {
+        return match ($period) {
+            'budget'=>[null,null],
             'today'=>[$today,$today->modify('+1 day')],
             'month'=>[$month,$month->modify('+1 month')],
             'previous'=>[$month->modify('-1 month'),$month],
             'all'=>[new \DateTimeImmutable('1970-01-01'),$today->modify('+1 day')],
             default=>throw new DomainException('Période inconnue.'),
         };
-        return Budget::summary($s,'master',$from,$until)['by_agent_model'];
     }
 
     public function events(array $s, array $query): array

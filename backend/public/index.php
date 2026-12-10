@@ -61,6 +61,8 @@ try {
         $response = new JsonResponse($view->telegramMessages($app->store->read()));
     } elseif ($path === '/api/usage' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->usage($app->store->read(),(string)$request->query->get('period','month')));
+    } elseif ($path === '/api/statistics' && $request->isMethod('GET')) {
+        $response = new JsonResponse($view->usageStatistics($app->store->read(),(string)$request->query->get('period','budget')));
     } elseif ($path === '/api/program' && $request->isMethod('GET')) {
         $lesson = $request->query->get('lesson');
         $response = new JsonResponse($lesson ? $app->program->lesson($lesson) : $app->program->modules());

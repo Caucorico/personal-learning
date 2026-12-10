@@ -36,9 +36,7 @@ final class Budget
 
     public static function summary(array $s, string $agent, ?\DateTimeImmutable $from = null, ?\DateTimeImmutable $until = null): array
     {
-        $daily = $s['settings']['period'] === 'day';
-        $start = ($from?->format('Y-m-d') ?? date($daily ? 'Y-m-d' : 'Y-m-01')).'T00:00:00';
-        $end = $until ?? (new \DateTimeImmutable($start))->modify($daily ? '+1 day' : '+1 month');
+        [$start,$end] = self::periodBounds($s,$from,$until);
         $endDate = $end->format('Y-m-d\TH:i:s');
         $cost = $held = $personal = $input = $output = 0;
         $totals = [];
@@ -71,6 +69,45 @@ final class Budget
             'available'=>max(0,$cap-$cost-$held),'end'=>$end->format(DATE_ATOM),
             'unit'=>'micro-USD','by_agent_model'=>array_values($totals),
         ];
+    }
+
+    public static function usageByTrigger(array $s, ?\DateTimeImmutable $from, ?\DateTimeImmutable $until): array
+    {
+        [$start,$end] = self::periodBounds($s,$from,$until);
+        $endDate = $end->format('Y-m-d\TH:i:s');
+        $totals = [];
+        foreach ($s['usage'] as $usage) {
+            if ($usage['at'] < $start || $usage['at'] >= $endDate) {
+                continue;
+            }
+            $trigger = match ($s['jobs'][$usage['job']]['kind'] ?? null) {
+                'wake'=>'wake',
+                'user'=>'user',
+                'mission', 'message_agent', 'submit_result'=>'mission',
+                default=>'unknown',
+            };
+            $agent = $usage['agent'];
+            $key = $agent.'|'.$trigger;
+            $totals[$key] ??= compact('agent','trigger') + [
+                'calls'=>0,'input'=>0,'output'=>0,'cost'=>0,'unknown_tokens'=>0,'unknown_cost'=>0,
+            ];
+            $cost = $usage['status'] === 'recorded' ? $usage['cost'] ?? null : null;
+            ++$totals[$key]['calls'];
+            $totals[$key]['input'] += $usage['input'] ?? 0;
+            $totals[$key]['output'] += $usage['output'] ?? 0;
+            $totals[$key]['cost'] += $cost ?? 0;
+            $totals[$key]['unknown_tokens'] += isset($usage['input'],$usage['output']) ? 0 : 1;
+            $totals[$key]['unknown_cost'] += $cost === null ? 1 : 0;
+        }
+        return array_values($totals);
+    }
+
+    private static function periodBounds(array $s, ?\DateTimeImmutable $from, ?\DateTimeImmutable $until): array
+    {
+        $daily = $s['settings']['period'] === 'day';
+        $start = ($from?->format('Y-m-d') ?? date($daily ? 'Y-m-d' : 'Y-m-01')).'T00:00:00';
+        $end = $until ?? (new \DateTimeImmutable($start))->modify($daily ? '+1 day' : '+1 month');
+        return [$start,$end];
     }
 
     private static function charge(int $tokens, int $rate): int

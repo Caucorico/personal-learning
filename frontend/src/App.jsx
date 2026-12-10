@@ -11,6 +11,7 @@ import { Home } from './pages/Home';
 import { Projects } from './pages/Projects';
 import { Rooms } from './pages/Rooms';
 import { Settings } from './pages/Settings';
+import { Statistics } from './pages/Statistics';
 import { Telegram } from './pages/Telegram';
 import { Work } from './pages/Work';
 import { date } from './utils/format';
@@ -23,6 +24,7 @@ const pages = {
     agenda: ['Agenda', '▦', 'slot', '＋ Créneau'],
     agents: ['Assistants', '◎', 'agent', '＋ Assistant'],
     activity: ['Activité', '≋'],
+    statistics: ['Statistiques', '▥'],
     settings: ['Réglages', '⚙']
 };
 
@@ -43,6 +45,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     case 'agenda': return <Agenda state={state} openForm={openForm} />;
     case 'agents': return <Agents state={state} openForm={openForm} />;
     case 'activity': return <Activity state={state} search={search} openForm={openForm} period={period} setPeriod={setPeriod} />;
+    case 'statistics': return <Statistics state={state} period={period} setPeriod={setPeriod} />;
     case 'settings': return <Settings state={state} openForm={openForm} />;
     default: return <Home state={state} composer={composer} />;
     }

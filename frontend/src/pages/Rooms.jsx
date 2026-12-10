@@ -13,10 +13,10 @@ export function Rooms({ state, id, composer }) {
                     <a key={key} className={key === roomId ? 'active' : undefined} href={'#rooms/' + key}>{item.name}</a>)}
             </div>
         </Panel>
-        <Panel title={room.name} side={<Chip>{agentName(state, room.agent)}</Chip>}>
-            <MessageFlow key={roomId} state={state} messages={state.messages.filter(message => message.room === roomId)}
+        <Panel key={roomId} title={room.name} side={<Chip>{agentName(state, room.agent)}</Chip>}>
+            <MessageFlow state={state} messages={state.messages.filter(message => message.room === roomId)}
                 empty="Commence la conversation dans ce salon." />
-            <Composer key={roomId} room={roomId} draftKey={roomId} {...composer} />
+            <Composer room={roomId} draftKey={roomId} {...composer} />
         </Panel>
     </div>;
 }

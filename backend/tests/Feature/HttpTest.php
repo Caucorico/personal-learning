@@ -128,6 +128,71 @@ it('expose une leçon par HTTP et le budget par MCP', function () {
     expect($response['result']['content'][0])->toHaveKey('text');
 });
 
+it('masque un projet supprimé et ses données liées dans les lectures ordinaires', function () {
+    $assistant = $this->tool('create_agent', ['name' => 'Ada', 'role' => 'Aider'])['agent_id'];
+    $mission = $this->tool('delegate_task', ['agent_id' => $assistant, 'project' => 'electronique', 'prompt' => 'Préparer un montage']);
+    $work = $this->tool('save_work', ['mission_id' => $mission['mission_id'], 'title' => 'Montage', 'content' => 'Contenu'], $assistant);
+    $this->tool('record_session', ['project' => 'electronique', 'summary' => 'Montage testé']);
+    $start = (new DateTimeImmutable('tomorrow'))->format('Y-m-d').'T12:00';
+    $slot = $this->tool('set_slot', ['project' => 'electronique', 'title' => 'Atelier', 'start' => $start])['slot'];
+    $this->tool('post_to_room', ['room_id' => $mission['room_id'], 'text' => 'Montage prêt', 'slot_id' => $slot, 'occurrence' => $start]);
+    $rpc = fn (string $tool, ?array $arguments = null) => $this->http->rpc($tool, $arguments)['result'];
+    $content = fn (array $rpcResult) => json_decode($rpcResult['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+
+    $deleted = $this->http->action('delete_project', ['id' => 'electronique'])['result'];
+    $snapshot = $this->http->json('/api/state');
+    $stored = $this->app->store->read();
+
+    expect($deleted['deleted_at'])->toBe((new DateTimeImmutable($deleted['deleted_at']))->format(DATE_ATOM));
+    expect($content($rpc('delete_project', ['id' => 'electronique'])))->toBe($deleted);
+    expect($content($rpc('list_deleted_projects')))->toBe([
+        ['id' => 'electronique', 'title' => $stored['projects']['electronique']['title'], 'deleted_at' => $deleted['deleted_at']],
+    ]);
+    expect($content($rpc('list_deleted_rooms'))[0]['id'])->toBe($mission['room_id']);
+    expect(array_keys($snapshot['rooms']))->toBe(['general']);
+    expect(array_keys($snapshot['agents']))->toContain($assistant);
+    foreach (['projects', 'sessions', 'progress', 'messages', 'documents', 'missions'] as $key) {
+        expect($snapshot[$key])->toBeEmpty();
+    }
+    expect($this->http->request('/api/program?lesson=L001')['status'])->toBe(400);
+    expect($this->http->request('/api/work?id='.$work['reference'])['status'])->toBe(400);
+    expect($rpc('get_project', ['project' => 'electronique'])['isError'])->toBeTrue();
+    expect($rpc('save_project', ['id' => 'electronique', 'title' => 'Montage', 'goal' => 'Tester'])['isError'])->toBeTrue();
+    expect($rpc('read_work', ['reference' => $work['reference']])['isError'])->toBeTrue();
+    expect($content($rpc('search_memory', ['query' => 'Montage'])))->toBeEmpty();
+    expect($content($rpc('get_schedule'))[0])->toMatchArray(['id' => $slot, 'project' => null, 'proposal' => null]);
+    expect($this->app->engine->next())->toBeFalse();
+    expect($stored['messages'])->toHaveCount(1);
+    expect($stored['sessions'])->toHaveCount(1);
+    expect($stored['works'])->toHaveKey($work['reference']);
+    expect(array_column($stored['jobs'], 'status'))->toBe(['cancelled']);
+});
+
+it('supprime indépendamment un salon et un assistant, et protège le Master et Général', function () {
+    $assistant = $this->http->action('agent', ['name' => 'Ada', 'role' => 'Aider'])['result'];
+    $room = $this->http->action('room', ['agent' => $assistant, 'name' => 'Questions'])['result'];
+    $otherRoom = $this->http->action('room', ['agent' => $assistant, 'name' => 'Révisions'])['result'];
+    $message = ['room' => $room, 'text' => 'Une question', 'request_id' => 'question'];
+    $this->http->action('message', $message);
+
+    expect($this->http->rpc('delete_room', ['id' => $room])['result'])->not->toHaveKey('isError');
+    expect($this->http->action('message', $message))->toHaveKey('error');
+    expect($this->http->json('/api/state')['rooms'])->toHaveKey($otherRoom);
+    expect($this->http->action('delete_agent', ['id' => $assistant]))->toHaveKey('result');
+    expect($this->http->action('room', ['agent' => $assistant, 'name' => 'Autre']))->toHaveKey('error');
+    expect($this->http->action('token', ['agent' => $assistant]))->toHaveKey('error');
+    expect($this->http->action('delete_room', ['id' => 'general']))->toHaveKey('error');
+    expect($this->http->rpc('delete_agent', ['id' => 'master'])['result']['isError'])->toBeTrue();
+
+    $snapshot = $this->http->json('/api/state');
+    $deleted = json_decode($this->http->rpc('list_deleted_agents')['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+    expect(array_keys($snapshot['agents']))->toBe(['master']);
+    expect(array_keys($snapshot['rooms']))->toBe(['general']);
+    expect($snapshot['messages'])->toBeEmpty();
+    expect($deleted[0])->toMatchArray(['id' => $assistant, 'name' => 'Ada']);
+    expect($deleted[0])->toHaveKey('deleted_at');
+});
+
 it('expose les messages Telegram sur leur point d’entrée en lecture seule', function () {
     $this->app->store->change(static function (&$state) {
         Workspace::message($state, null, 'user', 'Question privée Telegram');

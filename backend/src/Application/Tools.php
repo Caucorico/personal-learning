@@ -27,16 +27,25 @@ final class Tools
         'submit_result'=>['Remettre au Master le bilan et les références de sa mission.',['mission_id','summary'],['references']],
         'record_session'=>['Inscrire le travail réalisé, les difficultés et les pistes suivantes.',['project','summary'],['lesson','status']],
         'create_agent'=>['Créer un assistant nommé avec le modèle par défaut.',['name','role'],[]],
+        'delete_agent'=>['Supprimer un assistant secondaire et ses salons. Conserve les données et renvoie la date de suppression.',['id'],[]],
+        'list_deleted_agents'=>['Lister les assistants supprimés avec leur identifiant, leur nom et la date de suppression.',[],[]],
+        'delete_room'=>['Supprimer un salon. Conserve la conversation et renvoie la date de suppression. Le salon Général est protégé.',['id'],[]],
+        'list_deleted_rooms'=>['Lister les salons supprimés avec leur identifiant, leur nom et la date de suppression.',[],[]],
         'delegate_task'=>['Ouvrir une mission et son salon pour un assistant existant.',['agent_id','prompt'],['project','context_refs']],
         'set_preference'=>['Mémoriser une préférence durable exprimée par l’utilisateur.',['key','value'],[]],
         'save_project'=>['Créer ou actualiser un projet. Fournir son id pour le modifier.',['title','goal'],['id','notes']],
+        'delete_project'=>['Supprimer un projet et les salons qui lui sont rattachés. Conserve les données et renvoie la date de suppression.',['id'],[]],
+        'list_deleted_projects'=>['Lister les projets supprimés avec leur identifiant, leur titre et la date de suppression.',[],[]],
         'save_lesson'=>['Ajouter ou actualiser une leçon dans un projet.',['project','title','content'],['id']],
         'set_slot'=>['Planifier un créneau à venir en heure locale. start au format AAAA-MM-JJTHH:MM, repeat vaut once, daily ou weekly. La durée par défaut à la création est de 30 minutes.',['title','start'],['id','project','repeat','description','color','duration_minutes']],
         'postpone_slot'=>['Reporter une occurrence précise, avec deux dates au format AAAA-MM-JJTHH:MM.',['id','original','start'],[]],
         'edit_slot'=>['Modifier un créneau à venir. original identifie son occurrence d’origine, scope vaut occurrence ou following et color utilise #RRGGBB. La durée est modifiable en minutes.',['id','original','scope'],['title','description','color','start','duration_minutes']],
+        'delete_slot'=>['Supprimer un créneau à venir. Fournir id et original de get_schedule. scope vaut occurrence pour un créneau ponctuel ou une seule occurrence, following pour cette occurrence et les suivantes de la série.',['id','original','scope'],[]],
         'send_message'=>['Mettre le texte choisi en file pour Telegram. Le worker confirme ensuite l’envoi dans Activité. Une proposition de créneau peut référencer slot_id et occurrence.',['text'],['slot_id','occurrence']],
     ];
-    private const MASTER_ONLY = ['create_agent','delegate_task','set_preference','save_project','save_lesson','set_slot','postpone_slot','edit_slot','send_message'];
+    private const MASTER_ONLY = ['create_agent','delete_agent','delete_room','delete_project','list_deleted_agents',
+        'list_deleted_rooms','list_deleted_projects','delegate_task','set_preference','save_project','save_lesson',
+        'set_slot','postpone_slot','edit_slot','delete_slot','send_message'];
 
     public function __construct(private Program $program, private bool $telegramEnabled) {}
 
@@ -64,9 +73,13 @@ final class Tools
             ];
         };
         try {
-            return $store->change(function (&$s) use ($agent,$name,$arguments,$record,$refusal) {
+            return $store->change(function (&$s) use ($agent,$name,$arguments,$record,$refusal,$context) {
                 if ($refusal !== null) {
                     throw new DomainException($refusal);
+                }
+                $job = $s['jobs'][$context['job'] ?? ''] ?? null;
+                if ($job !== null && !Workspace::jobIsActive($s,$job)) {
+                    throw new DomainException('Exécution annulée après une suppression.');
                 }
                 $value = $this->run($s,$agent,$name,$arguments);
                 $record($s,$value);
@@ -102,7 +115,7 @@ final class Tools
 
     public function run(array &$s, string $agent, string $name, array $a): mixed
     {
-        Workspace::item($s['agents'],$agent);
+        Workspace::activeItem($s['agents'],$agent);
         if (!isset($this->definitions($agent)[$name])) {
             throw new DomainException('Outil indisponible.');
         }
@@ -118,11 +131,12 @@ final class Tools
                 ? '' : Workspace::text($v,24000);
         }
         if (isset($a['project'])) {
-            Workspace::item($s['projects'],$a['project']);
+            Workspace::activeItem($s['projects'],$a['project']);
         }
         switch ($name) {
             case 'get_context':
-                return ['profile'=>$s['profile'],'projects'=>array_map(static fn($p)=>$p['title'],$s['projects']),'agents'=>$s['agents']];
+                return ['profile'=>$s['profile'],'projects'=>array_map(static fn($p)=>$p['title'],Workspace::active($s['projects'])),
+                    'agents'=>Workspace::active($s['agents'])];
             case 'get_usage':
                 $usage = Budget::summary($s,$agent);
                 if ($agent !== 'master') {
@@ -132,7 +146,19 @@ final class Tools
             case 'get_schedule':
                 return Agenda::withProposals($s);
             case 'list_rooms':
-                return $s['rooms'];
+                return Workspace::active($s['rooms']);
+            case 'list_deleted_agents':
+                return Workspace::deleted($s['agents']);
+            case 'list_deleted_rooms':
+                return Workspace::deleted($s['rooms']);
+            case 'list_deleted_projects':
+                return Workspace::deleted($s['projects']);
+            case 'delete_agent':
+                return Workspace::delete($s,'agents',$a['id']);
+            case 'delete_room':
+                return Workspace::delete($s,'rooms',$a['id']);
+            case 'delete_project':
+                return Workspace::delete($s,'projects',$a['id']);
             case 'get_project':
                 $p = $s['projects'][$a['project']];
                 $p['documents'] = array_map(static fn($w)=>$w['title'],array_filter($s['works'] ?? [],static fn($w)=>$w['project'] === $a['project']));
@@ -146,7 +172,7 @@ final class Tools
             case 'get_progress':
                 return Workspace::progress($s['sessions'])[$a['project']] ?? ['sessions'=>0,'lessons'=>(object)[]];
             case 'save_work':
-                $mission = Workspace::item($s['missions'],$a['mission_id']);
+                $mission = Workspace::item(Workspace::activeMissions($s),$a['mission_id']);
                 if ($mission['agent'] !== $agent || $mission['status'] !== 'open') {
                     throw new DomainException('Document réservé à l’assistant de la mission active.');
                 }
@@ -154,11 +180,13 @@ final class Tools
                 $s['works'][$reference] = $a + ['agent'=>$agent,'project'=>$mission['project']];
                 return ['reference'=>$reference,'web_path'=>'/#work/'.$reference];
             case 'read_work':
-                return Workspace::item($s['works'] ?? [],$a['reference']);
+                return Workspace::work($s,$a['reference']);
             case 'search_memory':
                 $hits = [];
-                foreach (['projects','sessions','works'] as $kind) {
-                    foreach ($s[$kind] ?? [] as $id=>$row) {
+                $memory = ['projects'=>Workspace::active($s['projects']),
+                    'sessions'=>Workspace::projectRows($s,'sessions'),'works'=>Workspace::projectRows($s,'works')];
+                foreach ($memory as $kind=>$rows) {
+                    foreach ($rows as $id=>$row) {
                         if (mb_stripos(json_encode($row,JSON_UNESCAPED_UNICODE),$a['query']) !== false) {
                             $hits[] = ['kind'=>$kind,'id'=>$id,'text'=>mb_substr($row['summary'] ?? ($row['title'].' · '.($row['notes'] ?? '')),0,700)];
                         }
@@ -172,7 +200,7 @@ final class Tools
                 return true;
             case 'save_project':
                 $id = $a['id'] ?? Workspace::id();
-                $p = isset($a['id']) ? Workspace::item($s['projects'],$id) : [];
+                $p = isset($a['id']) ? Workspace::activeItem($s['projects'],$id) : [];
                 $s['projects'][$id] = array_merge($p,array_intersect_key($a,array_flip(['title','goal','notes'])));
                 return ['project'=>$id];
             case 'save_lesson':
@@ -193,7 +221,7 @@ final class Tools
                 return ['session'=>$id];
             case 'delegate_task':
                 $target = $a['agent_id'];
-                $assistant = Workspace::item($s['agents'],$target);
+                $assistant = Workspace::activeItem($s['agents'],$target);
                 if ($target === 'master') {
                     throw new DomainException('Choisir un assistant secondaire.');
                 }
@@ -208,7 +236,7 @@ final class Tools
             case 'message_agent':
             case 'submit_result':
                 $id = $a['mission_id'];
-                $m = Workspace::item($s['missions'],$id);
+                $m = Workspace::item(Workspace::activeMissions($s),$id);
                 if ($m['status'] !== 'open' || !in_array($agent,['master',$m['agent']],true)) {
                     throw new DomainException('Mission indisponible.');
                 }
@@ -226,7 +254,7 @@ final class Tools
                 Workspace::event($s,'mission',$name === 'submit_result' ? 'Bilan reçu' : 'Échange interne',$agent,$id);
                 return true;
             case 'post_to_room':
-                $room = Workspace::item($s['rooms'],$a['room_id']);
+                $room = Workspace::activeItem($s['rooms'],$a['room_id']);
                 if ($agent !== 'master' && $room['agent'] !== $agent) {
                     throw new DomainException('Ce salon appartient à un autre assistant.');
                 }
@@ -240,6 +268,8 @@ final class Tools
                 return true;
             case 'edit_slot':
                 return ['slot'=>Agenda::edit($s,$a)];
+            case 'delete_slot':
+                return ['slot'=>Agenda::delete($s,$a)];
         }
         throw new DomainException('Outil inconnu.');
     }
@@ -253,14 +283,15 @@ final class Tools
             if (!$slot || !$at) {
                 throw new DomainException('Fournir le créneau et son occurrence ensemble.');
             }
-            $schedule = Workspace::item($s['agenda'],$slot);
+            $schedule = Workspace::activeItem($s['agenda'],$slot);
             $series = $schedule['series'] ?? $slot;
             $at = Agenda::time($at);
-            if (isset($s['proposals'][$series][$at])) {
-                return $s['proposals'][$series][$at];
-            }
             if (!in_array($at,array_column(Agenda::upcoming([$slot=>$schedule],new \DateTimeImmutable($at)),'start'),true)) {
                 throw new DomainException('Occurrence absente de l’agenda.');
+            }
+            $proposal = Agenda::proposal($s,$series,$at);
+            if ($proposal !== null) {
+                return $proposal;
             }
         }
         $text = Workspace::text($args['text'],$room === null ? 4000 : 24000);
@@ -277,7 +308,7 @@ final class Tools
 
     private function lesson(array $s, string $project, string $lesson): array
     {
-        $p = Workspace::item($s['projects'],$project);
+        $p = Workspace::activeItem($s['projects'],$project);
         if (isset($p['lessons'][$lesson])) {
             $edited = $p['lessons'][$lesson];
             if (isset($p['curriculum']) && preg_match('/^L\d{3}$/D',$lesson)) {

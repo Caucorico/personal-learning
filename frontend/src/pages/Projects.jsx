@@ -4,6 +4,7 @@ import { agentName, date, statuses } from '../utils/format';
 
 export function Projects({ state, id, lesson, openForm }) {
     if (!Object.hasOwn(state.projects, id)) {
+        if (Object.keys(state.projects).length === 0) return <Empty>Aucun projet actif.</Empty>;
         return <div className="cards">
             {Object.entries(state.projects).map(([key, project]) => <section key={key} className="panel">
                 <div><h2>{project.title}</h2><p className="muted spaced">{project.goal}</p></div>
@@ -66,6 +67,7 @@ function Project({ state, id, openForm }) {
             <div className="toolbar spaced">
                 <button type="button" className="secondary" onClick={() => openForm('project', id)}>Modifier</button>
                 <button type="button" onClick={() => openForm('session', id)}>Consigner une séance</button>
+                <button type="button" className="secondary danger" onClick={() => openForm('delete_project', id)}>Supprimer</button>
             </div>
         </Panel>
         <Panel title="Séances">

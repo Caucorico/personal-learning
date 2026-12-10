@@ -8,7 +8,9 @@ use DomainException;
 
 final class ConsoleView
 {
-    private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot','edit_slot'=>'edit_slot','preference'=>'set_preference'];
+    private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot',
+        'edit_slot'=>'edit_slot','delete_slot'=>'delete_slot','preference'=>'set_preference','delete_project'=>'delete_project','delete_room'=>'delete_room',
+        'delete_agent'=>'delete_agent'];
 
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
@@ -16,20 +18,22 @@ final class ConsoleView
     public function snapshot(array $s, int $eventLimit = 200): array
     {
         $agentRows = [];
-        foreach ($s['agents'] as $id=>$a) {
+        foreach (Workspace::active($s['agents']) as $id=>$a) {
             $agentRows[$id] = array_intersect_key($a,array_flip(['name','role','model']));
         }
-        return ['agents'=>(object)$agentRows,'projects'=>(object)$s['projects'],'rooms'=>(object)$s['rooms'],
-            'sessions'=>array_values($s['sessions']),'progress'=>(object)Workspace::progress($s['sessions']),
-            'messages'=>array_values(array_filter($s['messages'], static fn($m)=>$m['channel'] === 'web')),
+        $rooms = Workspace::active($s['rooms']);
+        $sessions = Workspace::projectRows($s,'sessions');
+        return ['agents'=>(object)$agentRows,'projects'=>(object)Workspace::active($s['projects']),'rooms'=>(object)$rooms,
+            'sessions'=>array_values($sessions),'progress'=>(object)Workspace::progress($sessions),
+            'messages'=>array_values(array_filter($s['messages'],static fn($m)=>$m['channel'] === 'web' && isset($rooms[$m['room']]))),
             'settings'=>$s['settings'],'profile'=>(object)$s['profile'],'models'=>(object)$this->catalog->models,
             'agenda'=>Agenda::upcoming($s['agenda']),'events'=>array_reverse(array_slice($s['events'],-$eventLimit)),
             'eventCount'=>count($s['events']),
             'budget'=>Budget::summary($s,'master'),'context'=>$s['contexts']['master'] ?? null,
-            'holds'=>$this->holds($s),'documents'=>(object)array_map(static fn($w)=>array_intersect_key($w,array_flip(['title','project','agent'])),$s['works'] ?? []),
+            'holds'=>$this->holds($s),'documents'=>(object)array_map(static fn($w)=>array_intersect_key($w,array_flip(['title','project','agent'])),Workspace::projectRows($s,'works')),
             'timezone'=>date_default_timezone_get(),'now'=>date(DATE_ATOM),
-            'queue'=>count(array_filter($s['jobs'],static fn($j)=>in_array($j['status'],['queued','running'],true))),
-            'missions'=>array_map(static fn($m)=>array_intersect_key($m,array_flip(['agent','room','status','project'])),$s['missions'])];
+            'queue'=>count(array_filter($s['jobs'],static fn($j)=>in_array($j['status'],['queued','running'],true) && Workspace::jobIsActive($s,$j))),
+            'missions'=>array_map(static fn($m)=>array_intersect_key($m,array_flip(['agent','room','status','project'])),Workspace::activeMissions($s))];
     }
 
     private function holds(array $s): array
@@ -240,11 +244,13 @@ final class ConsoleView
                 Budget::reconcile($s,(string)($a['id'] ?? ''),Catalog::money($a['amount'] ?? ''));
                 return true;
             case 'message':
+                $room = (string)($a['room'] ?? '');
+                Workspace::activeItem($s['rooms'],$room);
                 $key = isset($a['request_id']) ? Workspace::text($a['request_id'],80) : null;
                 if ($key !== null && isset($s['received'][$key])) {
                     return $s['received'][$key];
                 }
-                $id = Workspace::message($s,(string)($a['room'] ?? ''),'user',Workspace::text($a['text'] ?? null,16000));
+                $id = Workspace::message($s,$room,'user',Workspace::text($a['text'] ?? null,16000));
                 if ($key !== null) {
                     $s['received'][$key] = $id;
                 }
@@ -256,7 +262,7 @@ final class ConsoleView
                 $role = Workspace::text($a['role'] ?? null,2000);
                 if (isset($a['id'])) {
                     $id = $a['id'];
-                    Workspace::item($s['agents'],$id);
+                    Workspace::activeItem($s['agents'],$id);
                 } else {
                     $id = Workspace::agent($s,$name,$role);
                 }
@@ -275,13 +281,13 @@ final class ConsoleView
                 return true;
             case 'room':
                 $agent = (string)($a['agent'] ?? '');
-                Workspace::item($s['agents'],$agent);
+                Workspace::activeItem($s['agents'],$agent);
                 $id = Workspace::id();
                 $s['rooms'][$id] = ['name'=>Workspace::text($a['name'] ?? null,80),'agent'=>$agent,'project'=>null];
                 return $id;
             case 'token':
                 $id = (string)($a['agent'] ?? '');
-                Workspace::item($s['agents'],$id);
+                Workspace::activeItem($s['agents'],$id);
                 $token = bin2hex(random_bytes(32));
                 $s['agent_tokens'][$id] = hash('sha256',$token);
                 return $token;

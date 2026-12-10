@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure;
 
+use Atelier\Application\Workspace;
 use Atelier\Bootstrap;
 use Symfony\Component\HttpFoundation\{JsonResponse,Request,Response};
 use Throwable;
@@ -19,9 +20,16 @@ final class Mcp
         }
         $token = substr($auth,7);
         $owner = getenv('MCP_TOKEN') ?: '';
-        $agent = ($owner !== '' && hash_equals($owner,$token)) ? 'master' : array_search(hash('sha256',$token),$app->store->read()['agent_tokens'] ?? [],true);
-        if ($agent === false || $token === '') {
+        if ($token === '') {
             return new Response('',403);
+        }
+        $agent = 'master';
+        if ($owner === '' || !hash_equals($owner,$token)) {
+            $state = $app->store->read();
+            $agent = array_search(hash('sha256',$token),$state['agent_tokens'] ?? [],true);
+            if ($agent === false || !isset(Workspace::active($state['agents'])[$agent])) {
+                return new Response('',403);
+            }
         }
         if (!$request->isMethod('POST')) {
             return new Response('',405,['Allow'=>'POST']);

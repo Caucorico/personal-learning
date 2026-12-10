@@ -62,12 +62,18 @@ final class Engine
             }
         }
         $this->store->change(static function (&$s) use ($id,$job,$status,$message,$details) {
+            $kind = $status === 'done' ? 'fin' : 'erreur';
+            if (!Workspace::jobIsActive($s,$job)) {
+                $status = 'cancelled';
+                $kind = 'interruption';
+                $message = 'Exécution annulée après une suppression.';
+            }
             $s['jobs'][$id]['status'] = $status;
             $context = $s['contexts'][$job['agent']] ?? [];
             if (($context['job'] ?? null) === $id) {
                 $details['model'] = $context['model'];
             }
-            Workspace::event($s,$status === 'done' ? 'fin' : 'erreur',$message,$job['agent'],$job['mission'],$details+Budget::executionTotals($s,$id));
+            Workspace::event($s,$kind,$message,$job['agent'],$job['mission'],$details+Budget::executionTotals($s,$id));
         });
         return true;
     }
@@ -82,6 +88,9 @@ final class Engine
         $acted = false;
         for ($round=0; $round<12; ++$round) {
             $s = $this->store->read();
+            if (!Workspace::jobIsActive($s,$job)) {
+                return;
+            }
             $modelId = $s['agents'][$agent]['model'];
             $cfg = Workspace::item($this->catalog->models,$modelId);
             $adapter = ($this->resolve)($cfg['provider']);
@@ -103,6 +112,9 @@ final class Engine
             }
             $estimated = (int)ceil(strlen(self::json([$system,$history,$definitions]))/3);
             $usageId = $this->store->change(static function (&$s) use ($agent,$modelId,$cfg,$estimated,$id,$round,$job) {
+                if (!Workspace::jobIsActive($s,$job)) {
+                    return null;
+                }
                 $s['contexts'][$agent] = ['model'=>$modelId,'window'=>$cfg['context'],'input_estimate'=>$estimated,
                     'output_reserved'=>$cfg['output'],'remaining_estimate'=>max(0,$cfg['context']-$estimated-$cfg['output']),
                     'at'=>date(DATE_ATOM),'job'=>$id];
@@ -111,6 +123,9 @@ final class Engine
                     ['job'=>$id,'model_call'=>$usageId,'round'=>$round+1,'model'=>$modelId,'source'=>$cfg['provider'],'model_trace'=>true]);
                 return $usageId;
             });
+            if ($usageId === null) {
+                return;
+            }
             try {
                 $answer = $adapter->respond($cfg,$system,$history,$definitions,
                     fn(string $part,string $body)=>$this->store->writeModelBody($usageId,$part,$body));
@@ -130,7 +145,7 @@ final class Engine
                     ? ['type'=>$onTelegram ? 'reply_telegram' : 'reply_room','room_id'=>$job['room']]
                     : ['type'=>$terminal];
             }
-            $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions) {
+            $stillActive = $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions,$job) {
                 Budget::settle($s,$usageId,$cfg,$answer['counts']);
                 $s['usage'][$usageId]['decisions'] = $decisions;
                 if ($cfg['provider'] !== 'local' && $s['usage'][$usageId]['status'] === 'recorded') {
@@ -138,12 +153,18 @@ final class Engine
                     $s['contexts'][$agent]['input_reported'] = $input;
                     $s['contexts'][$agent]['remaining_estimate'] = max(0,$cfg['context']-$input-$cfg['output']);
                 }
+                return Workspace::jobIsActive($s,$job);
             });
+            if (!$stillActive) {
+                return;
+            }
             array_push($history,...$answer['items']);
             if (!$answer['calls']) {
                 if ($reply) {
                     $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram,$usageId) {
-                        $s['usage'][$usageId]['decisions'][0]['message_id'] = Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
+                        if (Workspace::jobIsActive($s,$job)) {
+                            $s['usage'][$usageId]['decisions'][0]['message_id'] = Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
+                        }
                     });
                 }
                 return;
@@ -174,7 +195,7 @@ final class Engine
     {
         $agent = $job['agent'];
         $room = $job['room'];
-        $rooms = $s['rooms'];
+        $rooms = Workspace::active($s['rooms']);
         $onTelegram = ($job['origin'] ?? null) === 'telegram';
         $recent = array_filter($s['messages'], static function ($m) use ($onTelegram,$room,$rooms,$agent) {
             if ($onTelegram || $m['channel'] === 'telegram') {
@@ -190,16 +211,18 @@ final class Engine
                 $mission['thread'] = array_slice($mission['thread'],-6);
             }
         }
-        $sessions = $agent === 'master' ? $s['sessions'] : array_filter($s['sessions'],
-            static fn($session)=>$session['project'] === ($mission['project'] ?? null));
+        $sessions = Workspace::projectRows($s,'sessions');
+        if ($agent !== 'master') {
+            $sessions = array_filter($sessions,static fn($session)=>$session['project'] === ($mission['project'] ?? null));
+        }
         $budget = Budget::summary($s,$agent);
         return ['trigger'=>$job['kind'],'now'=>date(DATE_ATOM),'agent_id'=>$agent,'channel'=>$job['origin'] ?? null,'room_id'=>$room,
             'mission_id'=>$job['mission'],'mission'=>$mission,'profile'=>$s['profile'],'message'=>$job['text'],
-            'recent_messages'=>array_slice(array_values($recent),-10),'projects'=>array_map(static fn($p)=>$p['title'],$s['projects']),
-            'assistants'=>$agent === 'master' ? $s['agents'] : [],'agenda'=>array_slice(Agenda::withProposals($s),0,24),
+            'recent_messages'=>array_slice(array_values($recent),-10),'projects'=>array_map(static fn($p)=>$p['title'],Workspace::active($s['projects'])),
+            'assistants'=>$agent === 'master' ? Workspace::active($s['agents']) : [],'agenda'=>array_slice(Agenda::withProposals($s),0,24),
             'recent_sessions'=>array_slice(array_values($sessions),-4),
             'recent_results'=>$agent === 'master' ? array_slice(array_map(static fn($m)=>mb_substr($m['result'],0,800),
-                array_filter($s['missions'],static fn($m)=>isset($m['result']))),-5,null,true) : [],
+                array_filter(Workspace::activeMissions($s),static fn($m)=>isset($m['result']))),-5,null,true) : [],
             'budget'=>array_intersect_key($budget,array_flip(['available','cap','unit','end']))];
     }
 

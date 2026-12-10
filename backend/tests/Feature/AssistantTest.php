@@ -68,3 +68,34 @@ it('délègue une mission et publie le bilan après le retour de l’assistant',
     expect($document['project'])->toBe($project);
     expect($document['title'])->toBe('Observer une feuille');
 });
+
+it('comptabilise un appel en cours sans exécuter ses outils après la suppression du salon', function () {
+    $room = $this->app->store->change(fn (&$state) => $this->view->act($state, 'room', ['agent' => 'master', 'name' => 'Discussion']));
+    $this->app->store->change(static fn (&$state) => Workspace::message($state, $room, 'user', 'Agenda ?'));
+    $delete = fn () => $this->tool('delete_room', ['id' => $room]);
+    $model = new class($delete) implements Model {
+        public function __construct(private Closure $delete) {}
+
+        public function respond(array $config, string $system, array $history, array $tools, ?Closure $trace = null): array
+        {
+            ($this->delete)();
+
+            return ['text' => '', 'counts' => ['input' => 10, 'output' => 5], 'items' => [], 'calls' => [
+                ['name' => 'post_to_room', 'args' => ['room_id' => 'general', 'text' => 'Réponse tardive'], 'id' => 'publish'],
+            ]];
+        }
+
+        public function result(string $callId, string $output): array
+        {
+            return ['id' => $callId, 'output' => $output];
+        }
+    };
+    $engine = new Engine($this->app->store, $this->app->tools, $this->app->catalog, fn () => $model);
+
+    expect($engine->next())->toBeTrue();
+
+    $state = $this->app->store->read();
+    expect(array_column($state['jobs'], 'status'))->toBe(['cancelled']);
+    expect(array_column($state['messages'], 'text'))->toBe(['Agenda ?']);
+    expect(array_values($state['usage'])[0])->toMatchArray(['status' => 'recorded', 'input' => 10, 'output' => 5]);
+});

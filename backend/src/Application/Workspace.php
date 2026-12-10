@@ -35,7 +35,7 @@ final class Workspace
 
     public static function queue(array &$s, string $agent, string $kind, string $text, ?string $room = null, ?string $mission = null): string
     {
-        self::item($s['agents'], $agent);
+        self::activeItem($s['agents'], $agent);
         $id = self::id();
         $s['jobs'][$id] = compact('agent','kind','text','room','mission') + ['status'=>'queued','at'=>date(DATE_ATOM)];
         return $id;
@@ -59,7 +59,7 @@ final class Workspace
     /** A null room routes the conversation through Telegram. */
     public static function message(array &$s, ?string $room, string $author, string $text): string
     {
-        $r = $room === null ? null : self::item($s['rooms'], $room);
+        $r = $room === null ? null : self::activeItem($s['rooms'], $room);
         $channel = $room === null ? 'telegram' : 'web';
         $text = self::text($text, 24000);
         $id = self::id();
@@ -156,5 +156,88 @@ final class Workspace
     public static function item(array $items, string $id): array
     {
         return $items[$id] ?? throw new DomainException('Référence inconnue.');
+    }
+
+    public static function active(array $items): array
+    {
+        return array_filter($items,static fn($item)=>!isset($item['deleted_at']));
+    }
+
+    public static function activeItem(array $items, string $id): array
+    {
+        $item = self::item($items,$id);
+        if (isset($item['deleted_at'])) {
+            throw new DomainException('Référence inconnue.');
+        }
+        return $item;
+    }
+
+    public static function delete(array &$s, string $kind, string $id): array
+    {
+        if ($kind === 'agents' && $id === 'master') {
+            throw new DomainException('Le Master est l’assistant système de l’atelier.');
+        }
+        if ($kind === 'rooms' && $id === 'general') {
+            throw new DomainException('Le salon Général est réservé au Master.');
+        }
+        $item = self::item($s[$kind],$id);
+        if (isset($item['deleted_at'])) {
+            return ['id'=>$id,'deleted_at'=>$item['deleted_at']];
+        }
+        $at = date(DATE_ATOM);
+        $s[$kind][$id]['deleted_at'] = $at;
+        if ($kind !== 'rooms') {
+            $relation = $kind === 'agents' ? 'agent' : 'project';
+            foreach ($s['rooms'] as $roomId=>$room) {
+                if ($roomId !== 'general' && ($room[$relation] ?? null) === $id && !isset($room['deleted_at'])) {
+                    $s['rooms'][$roomId]['deleted_at'] = $at;
+                }
+            }
+        }
+        foreach ($s['jobs'] as $jobId=>$job) {
+            if ($job['status'] === 'queued' && !self::jobIsActive($s,$job)) {
+                $s['jobs'][$jobId]['status'] = 'cancelled';
+            }
+        }
+        return ['id'=>$id,'deleted_at'=>$at];
+    }
+
+    public static function deleted(array $items): array
+    {
+        $deleted = [];
+        foreach ($items as $id=>$item) {
+            if (isset($item['deleted_at'])) {
+                $deleted[] = ['id'=>(string)$id] + array_intersect_key($item,array_flip(['name','title','deleted_at']));
+            }
+        }
+        usort($deleted,static fn($a,$b)=>strtotime($b['deleted_at']) <=> strtotime($a['deleted_at']));
+        return $deleted;
+    }
+
+    public static function activeMissions(array $s): array
+    {
+        return array_filter($s['missions'],static fn($mission)=>!isset($s['rooms'][$mission['room']]['deleted_at']));
+    }
+
+    public static function jobIsActive(array $s, array $job): bool
+    {
+        $missionRoom = $s['missions'][$job['mission'] ?? '']['room'] ?? '';
+        return !isset($s['agents'][$job['agent']]['deleted_at'])
+            && !isset($s['rooms'][$job['room'] ?? '']['deleted_at'])
+            && !isset($s['rooms'][$missionRoom]['deleted_at']);
+    }
+
+    public static function projectRows(array $s, string $kind): array
+    {
+        return array_filter($s[$kind] ?? [],static fn($row)=>!isset($s['projects'][$row['project'] ?? '']['deleted_at']));
+    }
+
+    public static function work(array $s, string $id): array
+    {
+        $work = self::item($s['works'] ?? [],$id);
+        if (isset($s['projects'][$work['project'] ?? '']['deleted_at'])) {
+            throw new DomainException('Référence inconnue.');
+        }
+        return $work;
     }
 }

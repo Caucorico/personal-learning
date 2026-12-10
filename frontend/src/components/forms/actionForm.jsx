@@ -21,6 +21,14 @@ function AgendaFields({ timezone, values }) {
     </>;
 }
 
+function AgendaScope({ legend }) {
+    return <fieldset className="agenda-scope">
+        <legend>{legend}</legend>
+        <label><input type="radio" name="scope" value="occurrence" defaultChecked /> Cette occurrence</label>
+        <label><input type="radio" name="scope" value="following" /> Cette occurrence et les suivantes</label>
+    </fieldset>;
+}
+
 function agendaArguments({ duration_minutes, ...values }) {
     if (duration_minutes !== undefined) values.duration_minutes = Number(duration_minutes);
     return values;
@@ -47,6 +55,26 @@ export function actionForm(kind, id, state, { start, slot } = {}) {
     const submit = (name, preset = {}) => args => action(name, { ...args, ...preset });
 
     switch (kind) {
+    case 'delete_project':
+    case 'delete_room':
+    case 'delete_agent': {
+        const [title, name, effect, page] = {
+            delete_project: ['Supprimer le projet', project?.title, 'Ses séances, ses documents et les salons associés seront également masqués.', 'projects'],
+            delete_room: ['Supprimer le salon', state.rooms[id]?.name, 'Sa conversation sera masquée.', 'rooms'],
+            delete_agent: ['Supprimer l’assistant', agent?.name, 'Ses salons seront masqués et sa clé MCP sera désactivée.']
+        }[kind];
+        return {
+            title,
+            fields: <><p>Supprimer « {name} » de l’atelier ?</p><p>{effect} Les données seront conservées.</p></>,
+            danger: true,
+            submitLabel: 'Supprimer',
+            success: { delete_project: 'Projet supprimé.', delete_room: 'Salon supprimé.', delete_agent: 'Assistant supprimé.' }[kind],
+            async submit() {
+                await action(kind, { id });
+                if (page) location.hash = page;
+            }
+        };
+    }
     case 'project':
         return {
             title: project ? 'Modifier le projet' : 'Nouveau projet',
@@ -148,16 +176,25 @@ export function actionForm(kind, id, state, { start, slot } = {}) {
             emptyFields: ['description'],
             fields: <>
                 <AgendaFields timezone={state.timezone} values={slot} />
-                {slot.repeat !== 'once' && <fieldset className="agenda-scope">
-                    <legend>Appliquer les modifications à</legend>
-                    <label><input type="radio" name="scope" value="occurrence" defaultChecked /> Cette occurrence</label>
-                    <label><input type="radio" name="scope" value="following" /> Cette occurrence et les suivantes</label>
-                </fieldset>}
+                {slot.repeat !== 'once' && <AgendaScope legend="Appliquer les modifications à" />}
             </>,
             submit({ scope = 'occurrence', ...values }) {
                 const changes = Object.fromEntries(Object.entries(agendaArguments(values))
                     .filter(([field, value]) => value !== slot[field]));
                 return action('edit_slot', { id: slot.id, original: slot.original, scope, ...changes });
+            },
+            deleteForm: {
+                title: 'Supprimer le créneau',
+                fields: <>
+                    <p>Supprimer « {slot.title} » le <time dateTime={slot.start_at ?? slot.start}>{slotTimeLabel(slot.start)}</time> ?</p>
+                    {slot.repeat !== 'once' && <AgendaScope legend="Choisir les occurrences à supprimer" />}
+                </>,
+                danger: true,
+                submitLabel: 'Supprimer',
+                success: 'Suppression enregistrée.',
+                submit({ scope = 'occurrence' }) {
+                    return action('delete_slot', { id: slot.id, original: slot.original, scope });
+                }
             }
         };
     }

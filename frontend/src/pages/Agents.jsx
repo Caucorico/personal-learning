@@ -10,6 +10,8 @@ export function Agents({ state, openForm }) {
             <div className="toolbar">
                 <button type="button" className="secondary" onClick={() => openForm('agent', id)}>Configurer</button>
                 <button type="button" className="secondary" onClick={() => openForm('token', id)}>Clé MCP</button>
+                {id !== 'master' && <button type="button" className="secondary danger"
+                    onClick={() => openForm('delete_agent', id)}>Supprimer</button>}
             </div>
         </section>)}
     </div>;

@@ -59,6 +59,17 @@ button:disabled {
   border-color:var(--line);
 }
 
+button.danger {
+  background:var(--orange);
+  border-color:var(--orange);
+}
+
+button.secondary.danger {
+  background:transparent;
+  border-color:var(--line);
+  color:var(--orange);
+}
+
 .icon {
   padding:.27rem .65rem;
   font-size:1.25rem;
@@ -679,6 +690,7 @@ dialog header {
 dialog footer {
   margin-top:20px;
   justify-content:flex-end;
+  flex-wrap:wrap;
 }
 
 label {

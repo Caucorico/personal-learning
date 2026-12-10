@@ -5,7 +5,8 @@ namespace Atelier\Application;
 
 final class Decisions
 {
-    private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress','search_memory','read_work'];
+    private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress',
+        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents'];
 
     private const LABELS = [
         'get_context'=>'Consulter le contexte', 'get_usage'=>'Consulter le budget',
@@ -16,10 +17,14 @@ final class Decisions
         'post_to_room'=>'Envoyer un message dans un salon', 'send_message'=>'Envoyer un message sur Telegram',
         'reply_room'=>'Répondre dans un salon', 'reply_telegram'=>'Répondre sur Telegram',
         'message_agent'=>'Envoyer un message interne', 'submit_result'=>'Remettre un bilan',
-        'record_session'=>'Enregistrer une séance', 'create_agent'=>'Créer un assistant',
+        'record_session'=>'Enregistrer une séance', 'create_agent'=>'Créer un assistant', 'delete_agent'=>'Supprimer un assistant',
+        'delete_room'=>'Supprimer un salon', 'delete_project'=>'Supprimer un projet',
+        'list_deleted_agents'=>'Lister les assistants supprimés', 'list_deleted_rooms'=>'Lister les salons supprimés',
+        'list_deleted_projects'=>'Lister les projets supprimés',
         'delegate_task'=>'Déléguer une mission', 'set_preference'=>'Mémoriser une préférence',
         'save_project'=>'Enregistrer un projet', 'save_lesson'=>'Enregistrer une leçon',
         'set_slot'=>'Planifier un créneau', 'postpone_slot'=>'Reporter un créneau', 'edit_slot'=>'Modifier un créneau',
+        'delete_slot'=>'Supprimer un créneau',
         'no_action'=>'Ne rien faire', 'finish'=>'Terminer après une demande d’action',
         'multiple'=>'Plusieurs décisions au même tour', 'unknown'=>'Décision non identifiée',
     ];

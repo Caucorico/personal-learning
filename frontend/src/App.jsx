@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { action } from './api/client';
 import { ActionDialog } from './components/forms/ActionDialog';
 import { actionForm } from './components/forms/actionForm';
-import { Pending } from './components/ui';
+import { Empty, Pending } from './components/ui';
 import { useResource } from './hooks/useResource';
 import { Activity } from './pages/Activity';
 import { Agenda } from './pages/Agenda';
@@ -38,9 +38,9 @@ const snapshotFingerprint = state => JSON.stringify({ ...state, now: state.now.s
 
 function Page({ page, id, lesson, search, state, openForm, composer, period, setPeriod }) {
     switch (page) {
-    case 'work': return <Work id={id} />;
+    case 'work': return Object.hasOwn(state.documents, id) ? <Work id={id} /> : <Empty>Document indisponible.</Empty>;
     case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm} />;
-    case 'rooms': return <Rooms state={state} id={id} composer={composer} />;
+    case 'rooms': return <Rooms state={state} id={id} composer={composer} openForm={openForm} />;
     case 'telegram': return <Telegram state={state} />;
     case 'agenda': return <Agenda state={state} openForm={openForm} />;
     case 'agents': return <Agents state={state} openForm={openForm} />;
@@ -118,9 +118,9 @@ export function App() {
                 </div>
             </main>
         </div>
-        {form && <ActionDialog form={form} onClose={() => setForm(null)} onSaved={() => {
+        {form && <ActionDialog form={form} onClose={() => setForm(null)} onSaved={message => {
             refresh();
-            notify('Enregistré.');
+            notify(message || 'Enregistré.');
         }} />}
         <div id="notice" role="status" aria-live="polite">{notice?.text}</div>
     </>;

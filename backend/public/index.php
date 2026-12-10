@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\{Bootstrap,Application\Agenda,Application\ConsoleView,Application\DecisionTimeline,Infrastructure\Mcp};
+use Atelier\{Bootstrap,Application\Agenda,Application\ConsoleView,Application\DecisionTimeline,Application\Workspace,Infrastructure\Mcp};
 use Symfony\Component\HttpFoundation\{Request,Response,JsonResponse};
 
 require dirname(__DIR__).'/vendor/autoload.php';
@@ -68,11 +68,11 @@ try {
     } elseif ($path === '/api/statistics/decisions/timeline' && $request->isMethod('GET')) {
         $response = new JsonResponse(DecisionTimeline::forRange($app->store->read(),$request->query->all()));
     } elseif ($path === '/api/program' && $request->isMethod('GET')) {
+        Workspace::activeItem($app->store->read()['projects'],'electronique');
         $lesson = $request->query->get('lesson');
         $response = new JsonResponse($lesson ? $app->program->lesson($lesson) : $app->program->modules());
     } elseif ($path === '/api/work' && $request->isMethod('GET')) {
-        $s = $app->store->read();
-        $response = new JsonResponse(\Atelier\Application\Workspace::item($s['works'] ?? [],(string)$request->query->get('id')));
+        $response = new JsonResponse(Workspace::work($app->store->read(),(string)$request->query->get('id')));
     } elseif ($path === '/api/action' && $request->isMethod('POST')) {
         if (!hash_equals($csrf,$request->headers->get('X-CSRF-Token',''))) {
             (new Response('',403))->send();

@@ -97,3 +97,46 @@ it('préserve les jours écoulés quand le créneau sélectionné est un report'
     expect(array_column($future, 'title'))->toBe(['Atelier adapté', 'Atelier adapté', 'Atelier adapté']);
     expect($future[1])->toMatchArray(['id' => 'series', 'original' => $original, 'start' => $replacement]);
 });
+
+it('supprime la suite d’une récurrence même après une modification qui l’a scindée', function () {
+    $day = new DateTimeImmutable('tomorrow');
+    $first = $day->format('Y-m-d').'T09:00';
+    $selected = $day->modify('+1 week')->format('Y-m-d').'T09:00';
+    $split = $day->modify('+2 weeks')->format('Y-m-d').'T09:00';
+    $moved = $day->modify('+2 weeks +2 days')->format('Y-m-d').'T14:00';
+    $id = $this->tool('set_slot', ['title' => 'Atelier', 'start' => $first, 'repeat' => 'weekly'])['slot'];
+    $next = $this->tool('edit_slot', [
+        'id' => $id, 'original' => $split, 'scope' => 'following', 'start' => $moved,
+    ])['slot'];
+    $this->tool('edit_slot', [
+        'id' => $next, 'original' => $split, 'scope' => 'occurrence', 'title' => 'Atelier déplacé',
+    ]);
+
+    $this->tool('delete_slot', ['id' => $id, 'original' => $selected, 'scope' => 'following']);
+    $agenda = $this->app->store->read()['agenda'];
+
+    expect(array_column(Agenda::upcoming($agenda, $day, 35), 'start'))->toBe([$first]);
+    expect($agenda[$next]['exceptions'][$split])->toMatchArray(['skip' => true, 'title' => 'Atelier déplacé']);
+    expect(fn () => $this->tool('edit_slot', ['id' => $next, 'original' => $split, 'scope' => 'occurrence', 'title' => 'Autre']))
+        ->toThrow(DomainException::class, 'Occurrence inconnue.');
+});
+
+it('supprime la suite à partir d’une occurrence reportée en conservant les créneaux écoulés', function () {
+    $today = new DateTimeImmutable('today');
+    $first = $today->modify('-5 days')->format('Y-m-d').'T09:00';
+    $original = $today->modify('-3 days')->format('Y-m-d').'T09:00';
+    $later = $today->modify('+2 days')->format('Y-m-d').'T09:00';
+    $this->app->store->change(static function (&$state) use ($today, $first, $original, $later) {
+        $state['agenda']['series'] = ['title' => 'Atelier', 'start' => $first, 'repeat' => 'daily', 'exceptions' => [
+            $original => $today->modify('+1 day')->format('Y-m-d').'T14:00',
+            $later => $today->modify('-1 day')->format('Y-m-d').'T17:00',
+        ]];
+    });
+    $before = $this->app->store->read()['agenda'];
+
+    $this->tool('delete_slot', ['id' => 'series', 'original' => $original, 'scope' => 'following']);
+    $after = $this->app->store->read()['agenda'];
+
+    expect(Agenda::upcoming($after, $today->modify('-5 days'), 5))->toBe(Agenda::upcoming($before, $today->modify('-5 days'), 5));
+    expect(Agenda::upcoming($after, $today->modify('+1 day')))->toBeEmpty();
+});

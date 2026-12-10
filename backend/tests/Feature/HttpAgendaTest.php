@@ -66,6 +66,44 @@ it('modifie les détails et l’heure d’une seule occurrence, avec une descrip
     ]);
 });
 
+it('supprime un créneau ponctuel de l’agenda en conservant ses données', function () {
+    $day = (new DateTimeImmutable('tomorrow'))->format('Y-m-d');
+    $original = $day.'T09:00';
+    $id = $this->http->action('slot', ['title' => 'Atelier', 'start' => $original])['result']['slot'];
+    $target = ['id' => $id, 'original' => $original, 'scope' => 'occurrence'];
+
+    expect($this->http->action('delete_slot', $target)['result']['slot'])->toBe($id);
+    expect($this->http->json('/api/agenda?start='.$day))->toBeEmpty();
+    expect($this->http->json('/api/state')['agenda'])->toBeEmpty();
+    expect($this->http->action('edit_slot', $target + ['title' => 'Autre']))->toHaveKey('error');
+    expect($this->app->store->read()['agenda'][$id])->toMatchArray(['title' => 'Atelier', 'start' => $original])
+        ->toHaveKey('deleted_at');
+});
+
+it('supprime une seule occurrence reportée par MCP et conserve ses voisines', function () {
+    $tomorrow = new DateTimeImmutable('tomorrow');
+    $first = $tomorrow->format('Y-m-d').'T09:00';
+    $original = $tomorrow->modify('+1 day')->format('Y-m-d').'T09:00';
+    $moved = $tomorrow->modify('+1 day')->format('Y-m-d').'T11:00';
+    $third = $tomorrow->modify('+2 days')->format('Y-m-d').'T09:00';
+    $id = $this->http->action('slot', ['title' => 'Atelier', 'start' => $first, 'repeat' => 'daily'])['result']['slot'];
+    $this->http->action('postpone', ['id' => $id, 'original' => $original, 'start' => $moved]);
+    $proposal = ['room_id' => 'general', 'text' => 'Atelier à 11 h ?', 'slot_id' => $id, 'occurrence' => $moved];
+    $this->http->rpc('post_to_room', $proposal);
+
+    $result = $this->http->rpc('delete_slot', ['id' => $id, 'original' => $original, 'scope' => 'occurrence']);
+    $slots = $this->http->json('/api/agenda?start='.$tomorrow->format('Y-m-d'));
+    $schedule = $this->http->rpc('get_schedule');
+    $mcpSlots = json_decode($schedule['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+
+    expect($result['result'])->not->toHaveKey('isError');
+    expect(array_slice(array_column($slots, 'start'), 0, 2))->toBe([$first, $third]);
+    expect(array_column($slots, 'original'))->not->toContain($original);
+    expect(array_column($mcpSlots, 'start'))->not->toContain($original, $moved);
+    expect($this->http->rpc('post_to_room', $proposal)['result']['isError'])->toBeTrue();
+    expect($this->app->store->read()['messages'])->toHaveCount(1);
+});
+
 it('inclut les créneaux qui se poursuivent au-delà du début de la semaine', function () {
     $this->app->store->change(static function (&$state) {
         $state['agenda'] = [
@@ -150,7 +188,7 @@ it('refuse une durée invalide et utilise trente minutes par défaut à la créa
     expect($slots[0]['duration_minutes'])->toBe(30);
 });
 
-it('refuse de modifier ou de créer un créneau passé, y compris via les anciennes actions', function () {
+it('refuse de supprimer, de modifier ou de créer un créneau passé', function () {
     $yesterday = (new DateTimeImmutable('yesterday'))->format('Y-m-d').'T09:00';
     $tomorrow = (new DateTimeImmutable('tomorrow'))->format('Y-m-d').'T09:00';
     $this->app->store->change(static function (&$state) use ($yesterday) {
@@ -160,6 +198,9 @@ it('refuse de modifier ou de créer un créneau passé, y compris via les ancien
 
     $error = 'Les créneaux passés sont en lecture seule.';
     foreach (['occurrence', 'following'] as $scope) {
+        expect($this->http->action('delete_slot', [
+            'id' => 'series', 'original' => $yesterday, 'scope' => $scope,
+        ])['error'])->toBe($error);
         expect($this->http->action('edit_slot', [
             'id' => 'series', 'original' => $yesterday, 'scope' => $scope, 'title' => 'Nouveau titre',
         ])['error'])->toBe($error);

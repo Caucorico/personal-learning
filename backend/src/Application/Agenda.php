@@ -24,7 +24,7 @@ final class Agenda
     public static function save(array &$s, array $a): string
     {
         $id = $a['id'] ?? Workspace::id();
-        $slot = isset($a['id']) ? Workspace::item($s['agenda'],$id) : [];
+        $slot = isset($a['id']) ? Workspace::activeItem($s['agenda'],$id) : [];
         $now = (new DateTimeImmutable('+1 minute'))->format('Y-m-d\TH:i');
         $start = self::time($a['start']);
         self::assertFuture($start,$now);
@@ -39,7 +39,7 @@ final class Agenda
         }
         $project = $a['project'] ?? null;
         if ($project) {
-            Workspace::item($s['projects'],$project);
+            Workspace::activeItem($s['projects'],$project);
         }
         $repeat = $a['repeat'] ?? 'once';
         if (!in_array($repeat,['once','daily','weekly'],true)) {
@@ -55,13 +55,10 @@ final class Agenda
     public static function edit(array &$s, array $a): string
     {
         $id = $a['id'];
-        $slot = Workspace::item($s['agenda'],$id);
+        $slot = Workspace::activeItem($s['agenda'],$id);
         $original = self::time($a['original']);
-        $exception = self::exception($slot['exceptions'][$original] ?? []);
+        $exception = self::occurrenceException($slot,$original);
         $scheduled = self::scheduledAt($slot,$original);
-        if (!empty($exception['skip']) || (!$exception && !self::isOccurrence($slot,$original))) {
-            throw new DomainException('Occurrence inconnue.');
-        }
 
         $now = (new DateTimeImmutable('+1 minute'))->format('Y-m-d\TH:i');
         $current = self::occurrence($id,$slot,$original,$scheduled,$exception);
@@ -90,13 +87,8 @@ final class Agenda
 
         // An occurrence moved forward can be editable even when its original time has passed.
         // Keep the regular occurrences before now in the old segment.
-        $step = $slot['repeat'] === 'weekly' ? 7 : 1;
-        $elapsed = max(0,self::daysBetween($scheduled,$now));
-        $offset = intdiv($elapsed,$step)*$step;
-        if (self::shiftDays($scheduled,$offset) < $now) {
-            $offset += $step;
-        }
-        $cut = self::shiftDays($original,$offset);
+        $cut = self::firstUnelapsedOriginal($slot,$original,$now);
+        $offset = self::daysBetween($original,$cut);
         if ($cut !== $original) {
             $slot['exceptions'][$original] = array_replace($exception,$changes);
         }
@@ -133,6 +125,52 @@ final class Agenda
         $s['agenda'][$id] = $slot;
         $s['agenda'][$nextId] = $next;
         return $nextId;
+    }
+
+    public static function delete(array &$s, array $a): string
+    {
+        $id = $a['id'];
+        $slot = Workspace::activeItem($s['agenda'],$id);
+        $original = self::time($a['original']);
+        $exception = self::occurrenceException($slot,$original);
+        $now = (new DateTimeImmutable('+1 minute'))->format('Y-m-d\TH:i');
+        self::assertFuture($exception['start'] ?? self::scheduledAt($slot,$original),$now);
+        if (!in_array($a['scope'],['occurrence','following'],true)) {
+            throw new DomainException('Périmètre de suppression inconnu.');
+        }
+
+        if ($slot['repeat'] === 'once') {
+            $s['agenda'][$id]['deleted_at'] = date(DATE_ATOM);
+        } elseif ($a['scope'] === 'occurrence') {
+            $s['agenda'][$id]['anchor'] ??= $slot['start'];
+            $s['agenda'][$id]['exceptions'][$original] = ['skip'=>true]+$exception;
+        } else {
+            self::deleteFollowing($s['agenda'],$slot['series'] ?? $id,$original,$now);
+        }
+        return $id;
+    }
+
+    private static function deleteFollowing(array &$agenda, string $series, string $original, string $now): void
+    {
+        foreach (Workspace::active($agenda) as $id=>$slot) {
+            if (($slot['series'] ?? (string)$id) !== $series) {
+                continue;
+            }
+            $anchor = $slot['anchor'] ?? $slot['start'];
+            $cut = self::firstUnelapsedOriginal($slot,max($original,$anchor),$now);
+            if (!isset($slot['until']) || $cut < $slot['until']) {
+                $slot['until'] = $cut;
+                $slot['anchor'] = $anchor;
+            }
+            // Moved occurrences can cross a segment boundary. Preserve the ones that have already happened.
+            foreach ($slot['exceptions'] as $date=>$override) {
+                $exception = self::exception($override);
+                if ($date >= $original && ($exception['start'] ?? self::scheduledAt($slot,$date)) >= $now) {
+                    $slot['exceptions'][$date] = ['skip'=>true]+$exception;
+                }
+            }
+            $agenda[$id] = $slot;
+        }
     }
 
     private static function fields(array $input): array
@@ -182,6 +220,18 @@ final class Agenda
         return self::shiftDays($slot['start'],self::daysBetween($slot['anchor'] ?? $slot['start'],$original));
     }
 
+    private static function firstUnelapsedOriginal(array $slot, string $original, string $now): string
+    {
+        $scheduled = self::scheduledAt($slot,$original);
+        $step = $slot['repeat'] === 'weekly' ? 7 : 1;
+        $elapsed = max(0,self::daysBetween($scheduled,$now));
+        $offset = intdiv($elapsed,$step)*$step;
+        if (self::shiftDays($scheduled,$offset) < $now) {
+            $offset += $step;
+        }
+        return self::shiftDays($original,$offset);
+    }
+
     private static function isOccurrence(array $slot, string $original): bool
     {
         $anchor = $slot['anchor'] ?? $slot['start'];
@@ -198,6 +248,15 @@ final class Agenda
     private static function exception(array|string $value): array
     {
         return is_string($value) ? ['start'=>$value] : $value;
+    }
+
+    private static function occurrenceException(array $slot, string $original): array
+    {
+        $exception = self::exception($slot['exceptions'][$original] ?? []);
+        if (!empty($exception['skip']) || (!$exception && !self::isOccurrence($slot,$original))) {
+            throw new DomainException('Occurrence inconnue.');
+        }
+        return $exception;
     }
 
     private static function occurrence(string $id, array $slot, string $original, string $start, array $override): array
@@ -233,7 +292,7 @@ final class Agenda
         $dayKey = $day->format('Y-m-d');
         $endKey = $end->format('Y-m-d');
         $rows = [];
-        foreach ($agenda as $id=>$slot) {
+        foreach (Workspace::active($agenda) as $id=>$slot) {
             $anchor = $slot['anchor'] ?? $slot['start'];
             $shift = self::daysBetween($slot['start'],$anchor);
             $duration = $includeOverlaps ? ($slot['duration_minutes'] ?? 0) : 0;
@@ -277,9 +336,16 @@ final class Agenda
         foreach ($rows as &$slot) {
             $definition = $state['agenda'][$slot['id']];
             $series = $definition['series'] ?? $slot['id'];
-            $slot['project'] = $definition['project'] ?? null;
-            $slot['proposal'] = $state['proposals'][$series][$slot['start']] ?? null;
+            $project = $definition['project'] ?? null;
+            $slot['project'] = isset($state['projects'][$project]['deleted_at']) ? null : $project;
+            $slot['proposal'] = self::proposal($state,$series,$slot['start']);
         }
         return $rows;
+    }
+
+    public static function proposal(array $state, string $series, string $start): ?array
+    {
+        $proposal = $state['proposals'][$series][$start] ?? null;
+        return isset($state['rooms'][$proposal['room'] ?? '']['deleted_at']) ? null : $proposal;
     }
 }

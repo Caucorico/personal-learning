@@ -88,6 +88,85 @@ it('conserve le prompt et la réponse de chaque tour, avec les résultats d’ou
     expect($first['response'])->toContain('fixture-first');
     expect($second['response'])->toContain('"metadata":{}');
     expect($second['pending'])->toBeFalse();
+    expect(array_column($first['decisions'], 'type'))->toBe(['get_schedule', 'get_lesson']);
+    expect($first['decisions'][0]['arguments'])->toBeInstanceOf(stdClass::class);
+    expect($first['decisions'][1]['error'])->toBe($this->tools[0]['details']['error']);
+    expect($second['decisions'][0]['type'])->toBe('no_action');
+});
+
+it('décrit la décision de publier, expose le message à la demande et identifie la fin qui suit', function () {
+    $job = $this->app->store->change(static function (&$state) {
+        $state['agents']['master']['model'] = 'local';
+        return Workspace::queue($state, 'master', 'wake', 'Publier un message de test');
+    });
+    $responses = [
+        ['output' => [[
+            'type' => 'function_call', 'name' => 'post_to_room', 'call_id' => 'publier',
+            'arguments' => Engine::json(['room_id' => 'general', 'text' => 'Travail terminé.']),
+        ]]],
+        ['output' => []],
+    ];
+    $model = new ResponsesModel('https://fixture.invalid', 'fixture-secret', static function () use (&$responses) {
+        return [200, Engine::json(array_shift($responses))];
+    });
+    (new Engine($this->app->store, $this->app->tools, $this->app->catalog, fn () => $model))->next();
+
+    [$latest, $first] = $this->view->events($this->app->store->read(), ['job' => $job, 'kind' => 'ia'])['items'];
+    expect($first['decisions'])->toBe([['type' => 'post_to_room', 'label' => 'Envoyer un message dans le salon Général']]);
+    expect($latest['decisions'][0]['type'])->toBe('finish');
+    $trace = $this->view->eventTrace($this->app->store, $first['id']);
+    expect((array) $trace['decisions'][0]['arguments'])->toBe(['room_id' => 'general', 'text' => 'Travail terminé.']);
+    expect($this->view->events($this->app->store->read(), ['job' => $job, 'kind' => 'ia', 'q' => 'salon Général'])['total'])->toBe(1);
+    expect($this->view->decisionStatistics($this->app->store->read(), 'today')['silent_wakes']['executions'])->toBe(1);
+});
+
+it('compte chaque tour une fois et inclut les consultations dans le coût des réveils sans action', function () {
+    $stats = $this->view->decisionStatistics($this->state, 'today');
+    $rows = array_column($stats['decisions'], null, 'id');
+    expect($rows['multiple'])->toMatchArray(['calls' => 1, 'input' => 32, 'output' => 7, 'cost' => 46]);
+    expect($rows['no_action'])->toMatchArray(['calls' => 1, 'unknown_cost' => 1]);
+    expect($rows['unknown'])->toMatchArray(['calls' => 1, 'unknown_cost' => 1]);
+    expect($stats['silent_wakes'])->toMatchArray(['executions' => 1, 'calls' => 2, 'cost' => 46, 'unknown_cost' => 1]);
+
+    $legacy = $this->state;
+    foreach ($legacy['usage'] as &$usage) {
+        unset($usage['decisions']);
+    }
+    unset($usage);
+    expect($this->view->decisionStatistics($legacy, 'today'))->toBe($stats);
+});
+
+it('ne classe pas une réponse tronquée comme une décision de ne rien faire', function () {
+    $job = $this->app->store->change(static function (&$state) {
+        $state['agents']['master']['model'] = 'local';
+        return Workspace::queue($state, 'master', 'wake', 'Test de réponse tronquée');
+    });
+    $model = new ResponsesModel('https://fixture.invalid', 'fixture-secret', static fn () => [200, '{"status":"incomplete","output":[]}']);
+    (new Engine($this->app->store, $this->app->tools, $this->app->catalog, fn () => $model))->next();
+
+    $state = $this->app->store->read();
+    $event = $this->view->events($state, ['job' => $job, 'kind' => 'ia'])['items'][0];
+    expect($event['decisions'][0]['type'])->toBe('unknown');
+    expect($this->view->decisionStatistics($state, 'today')['silent_wakes']['executions'])->toBe(1);
+});
+
+it('ne rattache pas une publication MCP simultanée à un ancien appel utilisateur', function () {
+    $job = $this->app->store->change(static function (&$state) {
+        $state['agents']['master']['model'] = 'local';
+        Workspace::message($state, 'general', 'user', 'Question sans réponse directe');
+        return array_key_last($state['jobs']);
+    });
+    $model = new ResponsesModel('https://fixture.invalid', 'fixture-secret', function () {
+        $this->app->tools->invoke($this->app->store, 'master', 'post_to_room', ['room_id' => 'general', 'text' => 'Publication MCP'], 'MCP');
+        return [200, '{"output":[]}'];
+    });
+    (new Engine($this->app->store, $this->app->tools, $this->app->catalog, fn () => $model))->next();
+    $call = $this->view->events($this->app->store->read(), ['job' => $job, 'kind' => 'ia'])['items'][0]['details']['model_call'];
+    $this->app->store->change(static function (&$state) use ($call) {
+        unset($state['usage'][$call]['decisions']);
+    });
+
+    expect($this->view->events($this->app->store->read(), ['job' => $job, 'kind' => 'ia'])['items'][0]['decisions'])->toBe([]);
 });
 
 it('conserve les arguments et le message d’erreur d’un outil', function () {

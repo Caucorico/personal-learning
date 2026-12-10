@@ -24,6 +24,7 @@ final class ResponsesModel implements Model
             throw new RuntimeException('Réponse de modèle illisible.');
         }
         $calls = $parts = [];
+        $completed = ($r['status'] ?? 'completed') === 'completed';
         foreach ($r['output'] as $item) {
             if ($item['type'] === 'function_call') {
                 $calls[] = ['id'=>$item['call_id'],'name'=>$item['name'],'args'=>json_decode($item['arguments'],true,64,JSON_THROW_ON_ERROR)];
@@ -31,13 +32,15 @@ final class ResponsesModel implements Model
             foreach ($item['content'] ?? [] as $part) {
                 if (($part['type'] ?? '') === 'output_text') {
                     $parts[] = $part['text'];
+                } elseif (($part['type'] ?? '') === 'refusal') {
+                    $completed = false;
                 }
             }
         }
         $counts = isset($r['usage']['input_tokens'],$r['usage']['output_tokens']) ? [
             'input'=>$r['usage']['input_tokens'],'output'=>$r['usage']['output_tokens'],
         ] : null;
-        return ['text'=>implode("\n",$parts),'calls'=>$calls,'items'=>$r['output'],'counts'=>$counts];
+        return ['text'=>implode("\n",$parts),'calls'=>$calls,'items'=>$r['output'],'counts'=>$counts,'completed'=>$completed];
     }
 
     public function result(string $callId, string $output): array

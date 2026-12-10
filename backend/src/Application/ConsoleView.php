@@ -73,6 +73,12 @@ final class ConsoleView
         return Budget::usageByTrigger($s,$from,$until);
     }
 
+    public function decisionStatistics(array $s, string $period): array
+    {
+        [$from,$until] = $this->usagePeriod($period);
+        return Budget::usageByDecision($s,$from,$until);
+    }
+
     private function usagePeriod(string $period): array
     {
         $today = new \DateTimeImmutable('today');
@@ -105,6 +111,7 @@ final class ConsoleView
         }
         // Events are append-only. Keep page boundaries fixed while browsing older entries.
         $until = min($until,$latest);
+        $decisions = Decisions::byCall($s);
         $matches = $kinds = [];
         for ($i=$until-1; $i>=0; --$i) {
             $event = $s['events'][$i];
@@ -119,6 +126,11 @@ final class ConsoleView
                 $text = $event['text']."\n".implode("\n", $event['details'] ?? []);
                 $text .= "\n".implode("\n", $s['toolTraces'][$i+1] ?? []);
                 $text .= "\n".($s['usage'][$event['details']['model_call'] ?? '']['error'] ?? '');
+                if ($event['kind'] === 'ia') {
+                    foreach ($decisions[$event['details']['model_call'] ?? ''] ?? [] as $decision) {
+                        $text .= "\n".Decisions::describe($s,$decision)['label'];
+                    }
+                }
                 if (mb_stripos($text,$filters['q']) === false) {
                     continue;
                 }
@@ -142,7 +154,9 @@ final class ConsoleView
                 $details += ['tool'=>$tool,'description'=>Tools::description($tool)];
                 $event['has_trace'] = isset($s['toolTraces'][$index+1]);
             } elseif ($event['kind'] === 'ia') {
-                $event['has_trace'] = !empty($details['model_trace']);
+                $event['decisions'] = array_map(static fn($decision)=>Decisions::describe($s,$decision),
+                    $decisions[$details['model_call'] ?? ''] ?? []);
+                $event['has_trace'] = !empty($details['model_trace']) || $event['decisions'] !== [];
             } elseif (isset($details['job']) && in_array($event['kind'],['fin','interruption','erreur'],true)
                 && (!isset($details['model_calls'],$details['unpriced_calls']) || $details['unpriced_calls'] > 0)) {
                 $totals = Budget::executionTotals($s,$details['job']);
@@ -184,14 +198,22 @@ final class ConsoleView
             return null;
         }
         if ($event['kind'] === 'ia') {
-            if (empty($event['details']['model_trace'])) {
+            $call = $event['details']['model_call'] ?? '';
+            $items = Decisions::byCall($s)[$call] ?? [];
+            $hasModelTrace = !empty($event['details']['model_trace']);
+            if (!$hasModelTrace && !$items) {
                 return null;
             }
-            $call = $event['details']['model_call'];
             $usage = $s['usage'][$call];
-            $pending = $usage['status'] === 'held' && empty($usage['uncertain'])
-                && ($s['jobs'][$usage['job']]['status'] ?? '') === 'running';
-            return $store->modelBodies($call) + ['kind'=>'ia','pending'=>$pending,'error'=>$usage['error'] ?? null];
+            $waiting = $usage['status'] === 'held' && empty($usage['uncertain']);
+            foreach ($items as $item) {
+                $waiting = $waiting || (isset($item['call_id']) && !isset($item['tool_event']))
+                    || (array_key_exists('room_id',$item) && !isset($item['message_id']));
+            }
+            $pending = $waiting && ($s['jobs'][$usage['job']]['status'] ?? '') === 'running';
+            $decisions = array_map(static fn($decision)=>Decisions::describe($s,$decision,true),$items);
+            $bodies = $hasModelTrace ? $store->modelBodies($call) : ['request'=>null,'response'=>null];
+            return $bodies+['kind'=>'ia','pending'=>$pending,'error'=>$usage['error'] ?? null,'decisions'=>$decisions];
         }
         $trace = $s['toolTraces'][$id] ?? null;
         return $trace === null ? null : [

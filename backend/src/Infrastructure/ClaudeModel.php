@@ -46,7 +46,8 @@ final class ClaudeModel implements Model
             'input'=>$u['input_tokens']+($u['cache_creation_input_tokens'] ?? 0)+($u['cache_read_input_tokens'] ?? 0),
             'output'=>$u['output_tokens'],
         ] : null;
-        return ['text'=>implode("\n",$parts),'calls'=>$calls,'items'=>[['role'=>'assistant','content'=>$r['content']]],'counts'=>$counts];
+        $completed = in_array($r['stop_reason'] ?? 'end_turn',['end_turn','stop_sequence','tool_use'],true);
+        return ['text'=>implode("\n",$parts),'calls'=>$calls,'items'=>[['role'=>'assistant','content'=>$r['content']]],'counts'=>$counts,'completed'=>$completed];
     }
 
     public function result(string $callId, string $output): array

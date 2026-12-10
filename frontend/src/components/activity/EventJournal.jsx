@@ -56,8 +56,9 @@ function EventRow({ event, state, onToggle }) {
         fields.push(['Message', event.text]);
     }
     const stamp = date(state, event.at, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const decisions = event.decisions?.map(decision => decision.label).join(' · ');
     const title = event.kind === 'ia'
-        ? [triggerLabel(details.trigger), details.round && 'Tour ' + details.round, modelName(state, details.model)].filter(Boolean).join(' · ') || event.text
+        ? [decisions || triggerLabel(details.trigger), details.round && 'Tour ' + details.round, modelName(state, details.model)].filter(Boolean).join(' · ') || event.text
         : event.text;
 
     return <details className="journal-entry" onToggle={change => {

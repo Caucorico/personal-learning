@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { request } from '../../api/client';
 
 function readableJson(value) {
@@ -39,10 +39,11 @@ function ModelTrace({ trace }) {
 
 export function EventTrace({ id, open, collapsible }) {
     const [expanded, setExpanded] = useState(false);
+    const [showDecisions, setShowDecisions] = useState(false);
     const [trace, setTrace] = useState(null);
     const [error, setError] = useState('');
     const pending = trace === null || trace.pending === true;
-    const visible = open && (!collapsible || expanded);
+    const visible = open && (!collapsible || expanded || showDecisions);
 
     useEffect(() => {
         if (!visible || !pending) return;
@@ -69,8 +70,12 @@ export function EventTrace({ id, open, collapsible }) {
         };
     }, [id, visible, pending]);
 
+    const failure = error && <p className="warn">{error} Referme puis rouvre {collapsible ? 'ce bloc' : 'cet événement'} pour réessayer.</p>;
+    const toggle = setOpen => event => {
+        if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+    };
     const content = <>
-        {error && <p className="warn">{error} Referme puis rouvre {collapsible ? 'ce bloc' : 'cet événement'} pour réessayer.</p>}
+        {failure}
         {trace ? (trace.kind === 'ia' ? <ModelTrace trace={trace} /> : <>
             <h3>Arguments</h3><pre>{JSON.stringify(trace.arguments, null, 2)}</pre>
             <h3>Réponse de l’outil</h3><pre>{JSON.stringify(trace.response, null, 2)}</pre>
@@ -78,11 +83,20 @@ export function EventTrace({ id, open, collapsible }) {
     </>;
 
     return <div className="journal-trace" aria-live="polite">
-        {collapsible ? <details onToggle={event => {
-            if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
-        }}>
-            <summary>Prompt et réponse</summary>
-            {content}
-        </details> : content}
+        {collapsible ? <>
+            <details onToggle={toggle(setShowDecisions)}>
+                <summary>Décisions (JSON)</summary>
+                {failure}
+                {trace?.decisions?.length ? trace.decisions.map((decision, index) => <Fragment key={index}>
+                    <h3>{decision.label}</h3>
+                    {decision.error && <p className="warn">{decision.error}</p>}
+                    {decision.arguments != null && <pre>{JSON.stringify(decision.arguments, null, 2)}</pre>}
+                </Fragment>) : !error && <p>{pending ? 'En attente de la réponse…' : 'Aucune décision identifiable.'}</p>}
+            </details>
+            <details onToggle={toggle(setExpanded)}>
+                <summary>Prompt et réponse</summary>
+                {content}
+            </details>
+        </> : content}
     </div>;
 }

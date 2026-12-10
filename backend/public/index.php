@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\{Bootstrap,Application\Agenda,Application\ConsoleView,Infrastructure\Mcp};
+use Atelier\{Bootstrap,Application\Agenda,Application\ConsoleView,Application\DecisionTimeline,Infrastructure\Mcp};
 use Symfony\Component\HttpFoundation\{Request,Response,JsonResponse};
 
 require dirname(__DIR__).'/vendor/autoload.php';
@@ -63,6 +63,10 @@ try {
         $response = new JsonResponse($view->usage($app->store->read(),(string)$request->query->get('period','month')));
     } elseif ($path === '/api/statistics' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->usageStatistics($app->store->read(),(string)$request->query->get('period','budget')));
+    } elseif ($path === '/api/statistics/decisions' && $request->isMethod('GET')) {
+        $response = new JsonResponse($view->decisionStatistics($app->store->read(),(string)$request->query->get('period','budget')));
+    } elseif ($path === '/api/statistics/decisions/timeline' && $request->isMethod('GET')) {
+        $response = new JsonResponse(DecisionTimeline::forRange($app->store->read(),$request->query->all()));
     } elseif ($path === '/api/program' && $request->isMethod('GET')) {
         $lesson = $request->query->get('lesson');
         $response = new JsonResponse($lesson ? $app->program->lesson($lesson) : $app->program->modules());

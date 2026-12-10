@@ -64,6 +64,9 @@ it('restitue le prompt et la réponse de chaque tour du simulateur', function ()
     expect($latest['details']['job'])->toBe($earliest['details']['job']);
     expect($latest['details']['model_call'])->not->toBe($earliest['details']['model_call']);
     expect($latest['details']['cost'])->toBe(0);
+    expect($latest['decisions'][0])->toBe(['type' => 'reply_room', 'label' => 'Répondre dans le salon Général']);
+    expect($earliest['decisions'][0]['type'])->toBe('get_schedule');
+    expect($trace['decisions'][0]['arguments'])->toBe(['channel' => 'web', 'room_id' => 'general', 'text' => $reply['text']]);
     $finished = $this->http->json('/api/events?kind=fin&job='.$latest['details']['job'])['items'][0]['details'];
     expect($finished['job_cost'])->toBe(0);
     expect($finished['unpriced_calls'])->toBe(0);
@@ -85,7 +88,37 @@ it('exécute le réveil silencieux du cron et expose son appel dans la consommat
     expect($state['messages'])->toBe($messages);
     expect(array_column($state['events'], 'kind'))->toContain('réveil');
     expect($this->http->json('/api/usage?period=all')[0]['calls'])->toBe(3);
+    $stats = $this->http->json('/api/statistics/decisions?period=all');
+    expect(array_column($stats['decisions'], 'calls', 'id'))->toBe(['get_schedule' => 1, 'reply_room' => 1, 'no_action' => 1]);
+    expect($stats['silent_wakes'])->toMatchArray(['executions' => 1, 'calls' => 1, 'cost' => 0]);
 });
+
+it('reclasse une réponse directe enregistrée sous un ancien libellé ou sans décision', function (?string $room, string $type, string $oldType) {
+    $this->app->store->change(static fn (&$state) => Workspace::message($state, $room, 'user', 'Question historique'));
+    expect($this->http->console('atelier:work', '--once'))->toBe(0);
+    $event = $this->http->json('/api/events?kind=ia')['items'][0];
+    $call = $event['details']['model_call'];
+    $this->app->store->change(static function (&$state) use ($call, $oldType) {
+        $decision = &$state['usage'][$call]['decisions'][0];
+        $decision['type'] = $oldType;
+        $publication = array_reverse($state['events'])[1];
+        $state['messages'][$decision['message_id']]['at'] = (new DateTimeImmutable($publication['at']))->modify('-1 second')->format(DATE_ATOM);
+    });
+    expect($this->http->json('/api/events?kind=ia')['items'][0]['decisions'][0]['type'])->toBe($type);
+
+    $this->app->store->change(static function (&$state) use ($call) {
+        unset($state['usage'][$call]['decisions']);
+    });
+    $recovered = $this->http->json('/api/events?kind=ia')['items'][0];
+    $trace = $this->http->json('/api/events/'.$event['id'].'/trace');
+    $stats = $this->http->json('/api/statistics/decisions?period=all');
+    expect($recovered['decisions'][0]['type'])->toBe($type);
+    expect($trace['decisions'][0]['arguments']['text'])->toStartWith('Mode local');
+    expect(array_column($stats['decisions'], 'calls', 'id'))->toBe(['get_schedule' => 1, $type => 1]);
+})->with([
+    'salon web' => ['general', 'reply_room', 'post_to_room'],
+    'Telegram' => [null, 'reply_telegram', 'send_message'],
+]);
 
 it('expose une leçon par HTTP et le budget par MCP', function () {
     $lesson = $this->http->json('/api/program?lesson=L001');

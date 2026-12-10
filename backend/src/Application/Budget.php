@@ -7,6 +7,8 @@ use DomainException;
 
 final class Budget
 {
+    private const EMPTY_USAGE = ['calls'=>0,'input'=>0,'output'=>0,'cost'=>0,'unknown_tokens'=>0,'unknown_cost'=>0];
+
     public static function executionTotals(array $s, string $job): array
     {
         $totals = ['model_calls'=>0,'unmeasured_calls'=>0,'job_input'=>0,'job_output'=>0,
@@ -88,18 +90,53 @@ final class Budget
             };
             $agent = $usage['agent'];
             $key = $agent.'|'.$trigger;
-            $totals[$key] ??= compact('agent','trigger') + [
-                'calls'=>0,'input'=>0,'output'=>0,'cost'=>0,'unknown_tokens'=>0,'unknown_cost'=>0,
-            ];
-            $cost = $usage['status'] === 'recorded' ? $usage['cost'] ?? null : null;
-            ++$totals[$key]['calls'];
-            $totals[$key]['input'] += $usage['input'] ?? 0;
-            $totals[$key]['output'] += $usage['output'] ?? 0;
-            $totals[$key]['cost'] += $cost ?? 0;
-            $totals[$key]['unknown_tokens'] += isset($usage['input'],$usage['output']) ? 0 : 1;
-            $totals[$key]['unknown_cost'] += $cost === null ? 1 : 0;
+            $totals[$key] ??= compact('agent','trigger') + self::EMPTY_USAGE;
+            self::addUsage($totals[$key],$usage);
         }
         return array_values($totals);
+    }
+
+    public static function usageByDecision(array $s, ?\DateTimeImmutable $from, ?\DateTimeImmutable $until): array
+    {
+        [$start,$end] = self::periodBounds($s,$from,$until);
+        $endDate = $end->format('Y-m-d\TH:i:s');
+        $decisions = Decisions::byCall($s);
+        $silent = [];
+        foreach ($decisions as $call=>$items) {
+            $jobId = $s['usage'][$call]['job'];
+            $job = $s['jobs'][$jobId] ?? [];
+            if (count($items) === 1 && $items[0]['type'] === 'no_action' && !isset($items[0]['call_id']) && !isset($items[0]['tool_event'])
+                && ($job['kind'] ?? null) === 'wake' && $job['status'] === 'done') {
+                $silent[$jobId] = true;
+            }
+        }
+
+        $totals = $includedWakes = [];
+        $wakeTotal = self::EMPTY_USAGE;
+        foreach ($s['usage'] as $call=>$usage) {
+            if ($usage['at'] < $start || $usage['at'] >= $endDate) {
+                continue;
+            }
+            $decision = Decisions::category($decisions[$call] ?? []);
+            $totals[$decision] ??= ['id'=>$decision,'label'=>Decisions::label($decision)] + self::EMPTY_USAGE;
+            self::addUsage($totals[$decision],$usage);
+            if (isset($silent[$usage['job']])) {
+                $includedWakes[$usage['job']] = true;
+                self::addUsage($wakeTotal,$usage);
+            }
+        }
+        return ['decisions'=>array_values($totals),'silent_wakes'=>$wakeTotal+['executions'=>count($includedWakes)]];
+    }
+
+    private static function addUsage(array &$total, array $usage): void
+    {
+        $cost = $usage['status'] === 'recorded' ? $usage['cost'] ?? null : null;
+        ++$total['calls'];
+        $total['input'] += $usage['input'] ?? 0;
+        $total['output'] += $usage['output'] ?? 0;
+        $total['cost'] += $cost ?? 0;
+        $total['unknown_tokens'] += isset($usage['input'],$usage['output']) ? 0 : 1;
+        $total['unknown_cost'] += $cost === null ? 1 : 0;
     }
 
     private static function periodBounds(array $s, ?\DateTimeImmutable $from, ?\DateTimeImmutable $until): array

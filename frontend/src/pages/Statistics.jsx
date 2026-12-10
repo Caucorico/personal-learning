@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Empty, Panel, Pending } from '../components/ui';
+import { DecisionTimeline } from '../components/statistics/DecisionTimeline';
 import { UsagePeriodSelect } from '../components/UsagePeriodSelect';
 import { useResource } from '../hooks/useResource';
 import { agentName, fmt, usd } from '../utils/format';
@@ -23,6 +24,10 @@ function sumUsage(rows) {
 
 function displayedAmount(row, format) {
     return row.calls > 0 && row.missing === row.calls && row.value === 0 ? 'Inconnu' : format(row.value);
+}
+
+function usageForUnit(row, money) {
+    return { ...row, value: money ? row.cost : row.input + row.output, missing: money ? row.unknown_cost : row.unknown_tokens };
 }
 
 function UsageDetail({ row, money }) {
@@ -63,12 +68,12 @@ export function Statistics({ state, period, setPeriod }) {
     const [trigger, setTrigger] = useState('all');
     const revision = JSON.stringify([state.eventCount, state.budget, state.now.slice(0, 10)]);
     const { data, error } = useResource('/api/statistics?period=' + period, { revision });
+    const { data: decisionStats, error: decisionError } = useResource('/api/statistics/decisions?period=' + period, { revision });
     const format = money ? usd : value => fmt.format(value) + (value === 1 ? ' token' : ' tokens');
-    const rows = (data ?? []).map(row => ({
-        ...row,
-        value: money ? row.cost : row.input + row.output,
-        missing: money ? row.unknown_cost : row.unknown_tokens
-    }));
+    const rows = (data ?? []).map(row => usageForUnit(row, money));
+    const decisions = (decisionStats?.decisions ?? []).map(row => usageForUnit(row, money))
+        .sort((a, b) => b.value - a.value || b.calls - a.calls || a.label.localeCompare(b.label, 'fr'));
+    const silentWakes = decisionStats && usageForUnit(decisionStats.silent_wakes, money);
     const total = sumUsage(rows);
     const byTrigger = Object.entries(triggers).map(([id, label]) => ({
         id, label, trigger: id, ...sumUsage(rows.filter(row => row.trigger === id))
@@ -120,6 +125,23 @@ export function Statistics({ state, period, setPeriod }) {
                     : <Empty>Aucun appel pour ce déclencheur sur la période.</Empty>}
             </Panel>
         </div> : <Empty>Aucun appel sur cette période.</Empty>)}
+        <div className="grid statistics-grid">
+            <Panel title="Par décision">
+                {(decisionError || !decisionStats) && <Pending error={decisionError} />}
+                {decisionStats && (decisions.length ? <>
+                    <p className="muted mini statistics-decision-note">Un tour qui demande plusieurs décisions compte une seule fois.</p>
+                    <UsageBars rows={decisions} scale={scale} format={format} money={money} />
+                </> : <Empty>Aucune décision sur cette période.</Empty>)}
+            </Panel>
+            <Panel title="Réveils sans action">
+                {silentWakes && <>
+                    <p className="money">{displayedAmount(silentWakes, format)}</p>
+                    <p>{fmt.format(silentWakes.executions)} réveil{silentWakes.executions === 1 ? '' : 's'} · <UsageDetail row={silentWakes} money={money} /></p>
+                    <p className="muted mini">Tous les tours de ces réveils, consultations comprises.</p>
+                </>}
+            </Panel>
+        </div>
         {money && rows.length > 0 && <p className="muted mini">Les montants proviennent des tarifs configurés ou d’un rapprochement manuel.</p>}
+        <DecisionTimeline state={state} />
     </div>;
 }

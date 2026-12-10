@@ -79,6 +79,7 @@ final class Engine
         $history = $completedTools = [];
         $activeModel = null;
         $published = false;
+        $acted = false;
         for ($round=0; $round<12; ++$round) {
             $s = $this->store->read();
             $modelId = $s['agents'][$agent]['model'];
@@ -120,8 +121,18 @@ final class Engine
                 });
                 throw $e;
             }
-            $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent) {
+            $reply = !$answer['calls'] && !$published && $job['kind'] === 'user'
+                && ($onTelegram || $job['room'] !== null) && trim($answer['text']) !== '';
+            $decisions = array_map(static fn($call)=>['type'=>$call['name'],'call_id'=>$call['id']],$answer['calls']);
+            if (!$decisions) {
+                $terminal = ($answer['completed'] ?? true) ? ($acted ? 'finish' : 'no_action') : 'unknown';
+                $decisions[] = $reply
+                    ? ['type'=>$onTelegram ? 'reply_telegram' : 'reply_room','room_id'=>$job['room']]
+                    : ['type'=>$terminal];
+            }
+            $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions) {
                 Budget::settle($s,$usageId,$cfg,$answer['counts']);
+                $s['usage'][$usageId]['decisions'] = $decisions;
                 if ($cfg['provider'] !== 'local' && $s['usage'][$usageId]['status'] === 'recorded') {
                     $input = $s['usage'][$usageId]['input'];
                     $s['contexts'][$agent]['input_reported'] = $input;
@@ -130,14 +141,15 @@ final class Engine
             });
             array_push($history,...$answer['items']);
             if (!$answer['calls']) {
-                if (!$published && $job['kind'] === 'user' && ($onTelegram || $job['room'] !== null) && trim($answer['text']) !== '') {
-                    $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram) {
-                        Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
+                if ($reply) {
+                    $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram,$usageId) {
+                        $s['usage'][$usageId]['decisions'][0]['message_id'] = Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
                     });
                 }
                 return;
             }
             foreach ($answer['calls'] as $call) {
+                $acted = $acted || Decisions::isAction($call['name']);
                 try {
                     $result = $this->tools->invoke($this->store,$agent,$call['name'],$call['args'],'IA',
                         ['job'=>$id,'model_call'=>$usageId,'call_id'=>$call['id']],$job['mission'],

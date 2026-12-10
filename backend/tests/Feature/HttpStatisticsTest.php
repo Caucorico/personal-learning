@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Application\Workspace;
+use Atelier\Application\{DecisionTimeline,Workspace};
 use Tests\Support\HttpServer;
 
 beforeEach(function () {
@@ -59,4 +59,59 @@ it('compare la consommation par assistant et déclencheur sur la période choisi
     expect($previous)->toHaveCount(1);
     expect($previous[0])->toMatchArray(['trigger' => 'wake', 'agent' => 'master', 'calls' => 1, 'cost' => 60]);
     expect($this->http->request('/api/statistics?period=inconnue')['status'])->toBe(400);
+});
+
+it('retourne les courbes de décisions et les minutes à zéro entre deux dates', function () {
+    $this->app->store->change(static function (&$state) {
+        $entries = [
+            ['12:29:59', [['type' => 'reply_room']]],
+            ['12:30:00', [['type' => 'reply_room']]],
+            ['12:30:45', [['type' => 'reply_room']]],
+            ['12:32:10', [['type' => 'get_schedule'], ['type' => 'get_usage']]],
+            ['12:33:10', []],
+            ['12:34:00', [['type' => 'reply_room']]],
+        ];
+        foreach ($entries as [$time, $decisions]) {
+            $state['usage'][] = ['job' => 'test', 'at' => (new DateTimeImmutable('2026-12-10T'.$time))->format(DATE_ATOM),
+                'status' => 'held', 'reserved' => 100, 'decisions' => $decisions];
+        }
+    });
+
+    $query = http_build_query(['from' => '2026-12-10T12:30', 'until' => '2026-12-10T12:34', 'unit' => 'minute']);
+    $timeline = $this->http->json('/api/statistics/decisions/timeline?'.$query);
+    expect($timeline['unit'])->toBe('minute');
+    expect(array_map(static fn ($date) => substr($date, 11, 5), $timeline['buckets']))->toBe(['12:30', '12:31', '12:32', '12:33']);
+    $series = array_column($timeline['series'], null, 'id');
+    expect($series['reply_room'])->toMatchArray(['total' => 2, 'counts' => [2, 0, 0, 0]]);
+    expect($series['multiple']['counts'])->toBe([0, 0, 1, 0]);
+    expect($series['unknown']['counts'])->toBe([0, 0, 0, 1]);
+});
+
+it('adapte la granularité automatique et valide les périodes', function () {
+    $url = '/api/statistics/decisions/timeline?';
+    $dates = ['from' => '2026-11-15T10:00', 'until' => '2027-01-01T00:00'];
+    $automatic = $this->http->json($url.http_build_query($dates + ['unit' => 'auto']));
+    $months = $this->http->json($url.http_build_query($dates + ['unit' => 'month']));
+    expect($automatic['unit'])->toBe('day');
+    expect(array_map(static fn ($date) => substr($date, 0, 10), $months['buckets']))->toBe(['2026-11-01', '2026-12-01']);
+    expect($months['series'])->toBeEmpty();
+    expect($this->http->request($url.http_build_query($dates + ['unit' => 'minute']))['status'])->toBe(400);
+    expect($this->http->request($url.http_build_query(['from' => $dates['until'], 'until' => $dates['from']]))['status'])->toBe(400);
+    expect($this->http->request($url.http_build_query($dates + ['unit' => 'quarter']))['status'])->toBe(400);
+});
+
+it('compte séparément les deux heures de même nom au changement d’heure', function () {
+    $timezone = date_default_timezone_get();
+    date_default_timezone_set('Europe/Paris');
+    try {
+        $state = Workspace::initial();
+        foreach (['2026-10-25T02:15:00+02:00', '2026-10-25T02:15:00+01:00'] as $date) {
+            $state['usage'][] = ['job' => 'test', 'at' => $date, 'decisions' => [['type' => 'no_action']]];
+        }
+        $timeline = DecisionTimeline::forRange($state, ['from' => '2026-10-25T01:30', 'until' => '2026-10-25T04:30', 'unit' => 'hour']);
+    } finally {
+        date_default_timezone_set($timezone);
+    }
+    expect(array_slice($timeline['buckets'], 1, 2))->toBe(['2026-10-25T02:00:00+02:00', '2026-10-25T02:00:00+01:00']);
+    expect($timeline['series'][0]['counts'])->toBe([0, 1, 1, 0, 0]);
 });

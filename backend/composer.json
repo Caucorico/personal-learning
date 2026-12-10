@@ -3,6 +3,9 @@
     "description": "Projets personnels, assistants et agenda",
     "type": "project",
     "require": {"php": "^8.2", "symfony/console": "^7.4", "symfony/http-foundation": "^7.4"},
+    "require-dev": {"pestphp/pest": "^5.0"},
     "autoload": {"psr-4": {"Atelier\\": "src/"}},
-    "scripts": {"test:ci": "@php tests/run.php"}
+    "autoload-dev": {"psr-4": {"Tests\\": "tests/"}},
+    "config": {"allow-plugins": {"pestphp/pest-plugin": true}},
+    "scripts": {"test:ci": "@php vendor/bin/pest --ci"}
 }

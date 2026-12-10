@@ -102,6 +102,8 @@ docker compose ps
 docker compose logs -f worker cron
 ```
 
-La commande de vérification utilise des données temporaires, des modèles simulés et un serveur HTTP éphémère. Elle couvre notamment une mission déléguée, le budget partagé, les échanges MCP et le trajet d’un message du navigateur au worker.
+Les tests Pest se trouvent dans `backend/tests/Unit/` et `backend/tests/Feature/`. La commande de vérification utilise des données temporaires, des modèles simulés et un serveur HTTP éphémère. Elle couvre notamment une mission déléguée, le budget partagé, les échanges MCP et le trajet d’un message du navigateur au worker.
+
+Pour exécuter directement la suite Pest dans Docker, utiliser `docker compose run --rm --no-deps backend composer test:ci`.
 
 Pour arrêter l’application en conservant les données, utiliser `docker compose down`.

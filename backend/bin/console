@@ -50,5 +50,15 @@ $cli->add((new Command('atelier:work'))->setDescription('Traiter les messages et
         return 0;
     }));
 $cli->add((new Command('atelier:verify'))->setDescription('Tester le parcours local et les invariants dans des données temporaires.')
-    ->setCode(static function () { require dirname(__DIR__).'/tests/run.php'; return 0; }));
+    ->setCode(static function (InputInterface $input, OutputInterface $output): int {
+        $root = dirname(__DIR__);
+        $pest = $root.'/vendor/bin/pest';
+        if (!is_file($pest)) {
+            $output->writeln('<error>Installe les dépendances Composer de développement pour exécuter Pest.</error>');
+            return Command::FAILURE;
+        }
+        passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($pest).' --ci --configuration '
+            .escapeshellarg($root.'/phpunit.xml'), $status);
+        return $status;
+    }));
 exit($cli->run());

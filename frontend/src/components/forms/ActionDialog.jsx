@@ -17,12 +17,13 @@ export function ActionDialog({ form, onClose, onSaved }) {
 
     async function submit(event) {
         event.preventDefault();
-        if (busy) return;
+        if (busy || form.readOnly) return;
         if (token !== null) {
             dialog.current.close();
             return;
         }
-        const args = Object.fromEntries([...new FormData(event.currentTarget)].filter(([, value]) => value !== ''));
+        const args = Object.fromEntries([...new FormData(event.currentTarget)]
+            .filter(([name, value]) => value !== '' || form.emptyFields?.includes(name)));
         setBusy(true);
         setError('');
         try {
@@ -52,8 +53,10 @@ export function ActionDialog({ form, onClose, onSaved }) {
             </div>
             <p className="form-error" role="alert">{error}</p>
             <footer>
-                {token === null && <button type="button" className="secondary" disabled={busy} onClick={() => dialog.current.close()}>Annuler</button>}
-                <button type="submit" disabled={busy}>{token === null ? 'Enregistrer' : 'Fermer'}</button>
+                {form.readOnly ? <button type="button" onClick={() => dialog.current.close()}>Fermer</button> : <>
+                    {token === null && <button type="button" className="secondary" disabled={busy} onClick={() => dialog.current.close()}>Annuler</button>}
+                    <button type="submit" disabled={busy}>{token === null ? 'Enregistrer' : 'Fermer'}</button>
+                </>}
             </footer>
         </form>
     </dialog>;

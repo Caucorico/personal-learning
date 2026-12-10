@@ -1,6 +1,5 @@
-import { Slots } from '../components/Slots';
-import { Panel } from '../components/ui';
+import { WeekCalendar } from '../components/agenda/WeekCalendar';
 
 export function Agenda({ state, openForm }) {
-    return <Panel title="Les deux prochaines semaines"><Slots slots={state.agenda} openForm={openForm} /></Panel>;
+    return <WeekCalendar timezone={state.timezone} revision={state.eventCount} openForm={openForm} />;
 }

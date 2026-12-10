@@ -74,7 +74,7 @@ export function App() {
 
     const refresh = () => setRevision(value => value + 1);
     const notify = text => setNotice({ text });
-    const openForm = (kind, entity = '') => setForm(actionForm(kind, entity, state));
+    const openForm = (kind, entity = '', defaults) => setForm(actionForm(kind, entity, state, defaults));
 
     async function sendMessage(room, text) {
         const key = room + '|' + text;

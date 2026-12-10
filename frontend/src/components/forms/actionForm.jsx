@@ -1,12 +1,29 @@
 import { useState } from 'react';
 import { action } from '../../api/client';
 import { statuses } from '../../utils/format';
+import { localMinute, slotTimeLabel } from '../agenda/slotTime';
 import { SelectField } from '../ui';
 
-function Field({ name, label, value = '', type = 'text', required = true }) {
+function Field({ name, label, value = '', type = 'text', required = true, ...attributes }) {
     return <label>{label}{type === 'textarea'
-        ? <textarea name={name} rows={4} defaultValue={value} required={required} />
-        : <input name={name} type={type} defaultValue={value} required={required} />}</label>;
+        ? <textarea name={name} rows={4} defaultValue={value} required={required} {...attributes} />
+        : <input name={name} type={type} defaultValue={value} required={required} {...attributes} />}</label>;
+}
+
+function AgendaFields({ timezone, values }) {
+    return <>
+        <Field name="title" label="Activité" value={values.title} maxLength={180} />
+        <Field name="description" label="Description" value={values.description} type="textarea" required={false} maxLength={4000} />
+        <Field name="start" label={'Début · ' + timezone} value={values.start} type="datetime-local" min={localMinute(timezone)} />
+        <Field name="duration_minutes" label="Durée (en minutes)" value={values.duration_minutes ?? ''} type="number"
+            min={1} max={525600} step={1} placeholder="Non renseignée" required={values.duration_minutes != null} />
+        <Field name="color" label="Couleur" value={values.color ?? '#dfead7'} type="color" />
+    </>;
+}
+
+function agendaArguments({ duration_minutes, ...values }) {
+    if (duration_minutes !== undefined) values.duration_minutes = Number(duration_minutes);
+    return values;
 }
 
 function ModelFields({ models, current }) {
@@ -23,7 +40,7 @@ function ModelFields({ models, current }) {
     </>;
 }
 
-export function actionForm(kind, id, state) {
+export function actionForm(kind, id, state, { start, slot } = {}) {
     const agent = state.agents[id];
     const project = state.projects[id];
     const [entity, occurrence] = id.split('|');
@@ -104,22 +121,46 @@ export function actionForm(kind, id, state) {
         return {
             title: 'Nouveau créneau',
             fields: <>
-                <Field name="title" label="Activité" />
-                <Field name="start" label={'Début · ' + state.timezone} type="datetime-local" />
+                <AgendaFields timezone={state.timezone} values={{ start, duration_minutes: 30 }} />
                 <SelectField name="repeat" label="Répétition" options={{ once: 'Une seule fois', daily: 'Tous les jours', weekly: 'Chaque semaine' }} />
                 <SelectField name="project" label="Projet" options={{
                     '': 'Aucun',
                     ...Object.fromEntries(Object.entries(state.projects).map(([key, item]) => [key, item.title]))
                 }} />
             </>,
-            submit: submit('slot')
+            submit: args => action('slot', agendaArguments(args))
         };
-    case 'postpone':
+    case 'edit-slot': {
+        if (slot.start < localMinute(state.timezone)) {
+            return {
+                title: slot.title,
+                readOnly: true,
+                fields: <>
+                    <p><time dateTime={slot.start_at ?? slot.start}>{slotTimeLabel(slot.start_at ?? slot.start)}</time></p>
+                    {slot.end && <p>Fin <time dateTime={slot.end}>{slotTimeLabel(slot.end)}</time> · {slot.duration_minutes} min</p>}
+                    {slot.description && <p className="prose">{slot.description}</p>}
+                    <p className="muted mini">Créneau passé · Lecture seule</p>
+                </>
+            };
+        }
         return {
-            title: 'Reporter cette occurrence',
-            fields: <Field name="start" label="Nouvel horaire" value={occurrence} type="datetime-local" />,
-            submit: submit('postpone', { id: entity, original: occurrence })
+            title: 'Modifier le créneau',
+            emptyFields: ['description'],
+            fields: <>
+                <AgendaFields timezone={state.timezone} values={slot} />
+                {slot.repeat !== 'once' && <fieldset className="agenda-scope">
+                    <legend>Appliquer les modifications à</legend>
+                    <label><input type="radio" name="scope" value="occurrence" defaultChecked /> Cette occurrence</label>
+                    <label><input type="radio" name="scope" value="following" /> Cette occurrence et les suivantes</label>
+                </fieldset>}
+            </>,
+            submit({ scope = 'occurrence', ...values }) {
+                const changes = Object.fromEntries(Object.entries(agendaArguments(values))
+                    .filter(([field, value]) => value !== slot[field]));
+                return action('edit_slot', { id: slot.id, original: slot.original, scope, ...changes });
+            }
         };
+    }
     case 'token':
         return {
             title: 'Clé MCP de ' + agent.name,

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\{Bootstrap,Application\ConsoleView,Infrastructure\Mcp};
+use Atelier\{Bootstrap,Application\Agenda,Application\ConsoleView,Infrastructure\Mcp};
 use Symfony\Component\HttpFoundation\{Request,Response,JsonResponse};
 
 require dirname(__DIR__).'/vendor/autoload.php';
@@ -44,6 +44,12 @@ try {
         $response = new Response(ob_get_clean());
     } elseif ($path === '/api/state' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->snapshot($app->store->read(),$request->query->get('events') === 'preview' ? 4 : 200));
+    } elseif ($path === '/api/agenda' && $request->isMethod('GET')) {
+        $start = $request->query->all()['start'] ?? '';
+        if (!is_string($start)) {
+            throw new DomainException('Date de début attendue au format AAAA-MM-JJ.');
+        }
+        $response = new JsonResponse(Agenda::week($app->store->read()['agenda'],$start));
     } elseif ($path === '/api/events' && $request->isMethod('GET')) {
         $response = new JsonResponse($view->events($app->store->read(),$request->query->all()));
     } elseif (preg_match('~^/api/events/([1-9][0-9]*)/trace$~D',$path,$match) && $request->isMethod('GET')) {

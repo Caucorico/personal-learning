@@ -15,7 +15,7 @@ Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le pla
 L’interface synchronise les données toutes les trois secondes quand l’onglet est visible. Le code React se trouve dans `frontend/src/`, avec les pages dans `pages/` et les composants d’interface dans `components/`. Docker compile le JavaScript et les styles avec esbuild et npm. Pour appliquer une modification du frontend, reconstruis le service web avec `docker compose up -d --build --no-deps backend`.
 
 - **Projets** donne accès aux 365 leçons du parcours électronique, à leurs activités et consignes d’origine. Tu peux créer un projet libre ou consigner plusieurs séances sur la même leçon. Les dates pédagogiques du fichier source ne créent aucun rendez-vous dans ton agenda.
-- **Agenda** permet de fixer un créneau ponctuel, quotidien ou hebdomadaire et de reporter une occurrence.
+- **Agenda** affiche les créneaux dans une grille du lundi au dimanche. Clique sur un horaire à venir pour créer un créneau, ou sur un créneau existant pour modifier son titre, sa description, sa couleur, son horaire ou sa durée en minutes. Pour une récurrence, choisis **Cette occurrence** ou **Cette occurrence et les suivantes**. Les nouveaux créneaux durent 30 minutes par défaut. Les créneaux passés sont consultables en lecture seule.
 - **Assistants** permet de nommer chaque IA, de préciser son rôle et de changer son fournisseur et son modèle. Dans **Réglages**, choisis le modèle à attribuer aux nouveaux assistants et les préférences persistantes.
 - **Salons** regroupe tes conversations avec les assistants. Une mission a son propre salon. Les agents disposent aussi d’un fil interne et peuvent conserver un document détaillé avec ses sources. Le Master reçoit le bilan et une référence. Les documents rattachés à un projet sont consultables depuis sa fiche.
 - **Activité** permet de parcourir tout le journal par pages, de filtrer par type et par assistant et de rechercher un texte. Ouvre un événement pour lire son message complet, notamment en cas d’erreur. Le même écran présente les tokens, la dépense estimée, les réservations et le contexte du Master.
@@ -79,6 +79,8 @@ Si tu relies un autre programme à l’atelier via `http://127.0.0.1:8080/mcp`, 
 ```http
 Authorization: Bearer jeton-prive-EXEMPLE-a-remplacer
 ```
+
+Le Master peut choisir une durée entière en minutes avec `duration_minutes` dans `set_slot`, puis la modifier avec `edit_slot` et le périmètre `occurrence` ou `following`. `get_schedule` renvoie la durée et l’heure de fin des créneaux renseignés, ainsi que l’identifiant du projet associé.
 
 Tu peux aussi générer une clé dans **Assistants → Clé MCP** pour donner au client les droits de l’agent choisi. Régénérer cette clé remplace la précédente pour cet agent. Le serveur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC sur HTTP sans état. Il négocie notamment la révision `2025-11-25`. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 

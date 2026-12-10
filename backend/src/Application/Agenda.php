@@ -8,6 +8,10 @@ use DomainException;
 
 final class Agenda
 {
+    public const MAX_DURATION_MINUTES = 525600;
+    private const DEFAULT_DURATION_MINUTES = 30;
+    private const DEFAULT_COLOR = '#dfead7';
+
     public static function time(string $value): string
     {
         $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value);
@@ -20,8 +24,18 @@ final class Agenda
     public static function save(array &$s, array $a): string
     {
         $id = $a['id'] ?? Workspace::id();
-        if (isset($a['id'])) {
-            Workspace::item($s['agenda'],$id);
+        $slot = isset($a['id']) ? Workspace::item($s['agenda'],$id) : [];
+        $now = (new DateTimeImmutable('+1 minute'))->format('Y-m-d\TH:i');
+        $start = self::time($a['start']);
+        self::assertFuture($start,$now);
+        if ($slot) {
+            self::assertFuture($slot['start'],$now);
+            foreach ($slot['exceptions'] as $original=>$replacement) {
+                $exception = self::exception($replacement);
+                if (empty($exception['skip'])) {
+                    self::assertFuture($exception['start'] ?? self::scheduledAt($slot,$original),$now);
+                }
+            }
         }
         $project = $a['project'] ?? null;
         if ($project) {
@@ -31,33 +45,220 @@ final class Agenda
         if (!in_array($repeat,['once','daily','weekly'],true)) {
             throw new DomainException('Récurrence inconnue.');
         }
-        $s['agenda'][$id] = ['title'=>Workspace::text($a['title'],180),'start'=>self::time($a['start']),
-            'repeat'=>$repeat,'project'=>$project,'exceptions'=>$s['agenda'][$id]['exceptions'] ?? []];
+        $defaults = $slot ?: ['duration_minutes'=>self::DEFAULT_DURATION_MINUTES];
+        $s['agenda'][$id] = array_replace($defaults,self::fields($a),[
+            'start'=>$start,'repeat'=>$repeat,'project'=>$project,'exceptions'=>$slot['exceptions'] ?? [],
+        ]);
         return $id;
     }
 
-    public static function upcoming(array $agenda, ?DateTimeImmutable $day = null): array
+    public static function edit(array &$s, array $a): string
+    {
+        $id = $a['id'];
+        $slot = Workspace::item($s['agenda'],$id);
+        $original = self::time($a['original']);
+        $exception = self::exception($slot['exceptions'][$original] ?? []);
+        $scheduled = self::scheduledAt($slot,$original);
+        if (!empty($exception['skip']) || (!$exception && !self::isOccurrence($slot,$original))) {
+            throw new DomainException('Occurrence inconnue.');
+        }
+
+        $now = (new DateTimeImmutable('+1 minute'))->format('Y-m-d\TH:i');
+        $current = self::occurrence($id,$slot,$original,$scheduled,$exception);
+        self::assertFuture($current['start'],$now);
+        $updates = self::fields($a);
+        if (isset($a['start'])) {
+            $updates['start'] = self::time($a['start']);
+            self::assertFuture($updates['start'],$now);
+        }
+        if (!in_array($a['scope'],['occurrence','following'],true)) {
+            throw new DomainException('Périmètre de modification inconnu.');
+        }
+        $following = $a['scope'] === 'following' && $slot['repeat'] !== 'once';
+        $changes = array_diff_assoc($updates,$current);
+        if ($following) {
+            $defaults = self::occurrence($id,$slot,$original,$scheduled,[]);
+            $changes += array_diff_assoc($updates,$defaults);
+        }
+        if (!$changes) {
+            return $id;
+        }
+        if (!$following) {
+            $s['agenda'][$id]['exceptions'][$original] = array_replace($exception,$changes);
+            return $id;
+        }
+
+        // An occurrence moved forward can be editable even when its original time has passed.
+        // Keep the regular occurrences before now in the old segment.
+        $step = $slot['repeat'] === 'weekly' ? 7 : 1;
+        $elapsed = max(0,self::daysBetween($scheduled,$now));
+        $offset = intdiv($elapsed,$step)*$step;
+        if (self::shiftDays($scheduled,$offset) < $now) {
+            $offset += $step;
+        }
+        $cut = self::shiftDays($original,$offset);
+        if ($cut !== $original) {
+            $slot['exceptions'][$original] = array_replace($exception,$changes);
+        }
+        if (isset($slot['until']) && $cut >= $slot['until']) {
+            $s['agenda'][$id] = $slot;
+            return $id;
+        }
+
+        $next = array_replace($slot,$changes,[
+            'anchor'=>$cut,
+            'start'=>isset($changes['start']) ? self::shiftDays($changes['start'],$offset) : self::scheduledAt($slot,$cut),
+            'series'=>$slot['series'] ?? $id,
+            'exceptions'=>[],
+        ]);
+        $slot['until'] = $cut;
+        foreach ($slot['exceptions'] as $date=>$override) {
+            if ($date < $cut) {
+                continue;
+            }
+            $override = self::exception($override);
+            if (empty($override['skip']) && ($override['start'] ?? self::scheduledAt($slot,$date)) < $now) {
+                $next['exceptions'][$date] = ['skip'=>true];
+                continue;
+            }
+            unset($slot['exceptions'][$date]);
+            if ($date === $original) {
+                $override = array_diff_key($override,$changes);
+            }
+            if ($override) {
+                $next['exceptions'][$date] = $override;
+            }
+        }
+        $nextId = Workspace::id();
+        $s['agenda'][$id] = $slot;
+        $s['agenda'][$nextId] = $next;
+        return $nextId;
+    }
+
+    private static function fields(array $input): array
+    {
+        $fields = [];
+        if (isset($input['title'])) {
+            $fields['title'] = Workspace::text($input['title'],180);
+        }
+        if (isset($input['description'])) {
+            $fields['description'] = $input['description'] === '' ? '' : Workspace::text($input['description'],4000);
+        }
+        if (isset($input['color'])) {
+            if (!preg_match('/^#[a-f0-9]{6}$/iD',$input['color'])) {
+                throw new DomainException('Couleur attendue au format #RRGGBB.');
+            }
+            $fields['color'] = strtolower($input['color']);
+        }
+        if (array_key_exists('duration_minutes',$input)) {
+            $duration = $input['duration_minutes'];
+            if (!is_int($duration) || $duration < 1 || $duration > self::MAX_DURATION_MINUTES) {
+                throw new DomainException('La durée doit être un nombre entier compris entre 1 et 525 600 minutes.');
+            }
+            $fields['duration_minutes'] = $duration;
+        }
+        return $fields;
+    }
+
+    private static function assertFuture(string $start, string $now): void
+    {
+        if ($start < $now) {
+            throw new DomainException('Les créneaux passés sont en lecture seule.');
+        }
+    }
+
+    private static function daysBetween(string $from, string $to): int
+    {
+        return (int)(new DateTimeImmutable(substr($from,0,10)))->diff(new DateTimeImmutable(substr($to,0,10)))->format('%r%a');
+    }
+
+    private static function shiftDays(string $time, int $days): string
+    {
+        return (new DateTimeImmutable(substr($time,0,10)))->modify(sprintf('%+d days',$days))->format('Y-m-d').substr($time,10);
+    }
+
+    private static function scheduledAt(array $slot, string $original): string
+    {
+        return self::shiftDays($slot['start'],self::daysBetween($slot['anchor'] ?? $slot['start'],$original));
+    }
+
+    private static function isOccurrence(array $slot, string $original): bool
+    {
+        $anchor = $slot['anchor'] ?? $slot['start'];
+        if ($original < $anchor || (isset($slot['until']) && $original >= $slot['until']) || substr($original,11) !== substr($anchor,11)) {
+            return false;
+        }
+        return match ($slot['repeat']) {
+            'daily' => true,
+            'weekly' => self::daysBetween($anchor,$original) % 7 === 0,
+            default => $original === $anchor,
+        };
+    }
+
+    private static function exception(array|string $value): array
+    {
+        return is_string($value) ? ['start'=>$value] : $value;
+    }
+
+    private static function occurrence(string $id, array $slot, string $original, string $start, array $override): array
+    {
+        $row = array_replace([
+            'id'=>$id,'original'=>$original,'repeat'=>$slot['repeat'],'start'=>$start,'title'=>$slot['title'],
+            'description'=>$slot['description'] ?? '', 'color'=>$slot['color'] ?? self::DEFAULT_COLOR,
+            'duration_minutes'=>$slot['duration_minutes'] ?? null,
+        ],$override);
+        $row['end'] = null;
+        if ($row['duration_minutes'] !== null) {
+            $start = new DateTimeImmutable($row['start']);
+            $row['start_at'] = $start->format('Y-m-d\TH:iP');
+            $row['end'] = $start->setTimestamp($start->getTimestamp()+60*$row['duration_minutes'])->format('Y-m-d\TH:iP');
+        }
+        return $row;
+    }
+
+    public static function week(array $agenda, string $start): array
+    {
+        $day = preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $start)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d', $start) : false;
+        if (!$day || $day->format('Y-m-d') !== $start) {
+            throw new DomainException('Date de début attendue au format AAAA-MM-JJ.');
+        }
+        return self::upcoming($agenda,$day,7,includeOverlaps:true);
+    }
+
+    public static function upcoming(array $agenda, ?DateTimeImmutable $day = null, int $days = 14, bool $includeOverlaps = false): array
     {
         $day = ($day ?? new DateTimeImmutable('today'))->setTime(0,0);
-        $end = $day->modify('+14 days');
+        $end = $day->modify('+'.$days.' days');
+        $dayKey = $day->format('Y-m-d');
+        $endKey = $end->format('Y-m-d');
         $rows = [];
         foreach ($agenda as $id=>$slot) {
-            $first = new DateTimeImmutable($slot['start']);
-            for ($date=$day; $date < $end; $date=$date->modify('+1 day')) {
-                $occurrence = $date->format('Y-m-d').'T'.$first->format('H:i');
-                if ($occurrence < $slot['start'] || isset($slot['exceptions'][$occurrence])) {
+            $anchor = $slot['anchor'] ?? $slot['start'];
+            $shift = self::daysBetween($slot['start'],$anchor);
+            $duration = $includeOverlaps ? ($slot['duration_minutes'] ?? 0) : 0;
+            $from = $day->setTimestamp($day->getTimestamp()-60*$duration)->setTime(0,0);
+            $first = new DateTimeImmutable(substr($slot['start'],0,10),$day->getTimezone());
+            for ($date=max($from,$first); $date < $end; $date=$date->modify('+1 day')) {
+                $occurrence = $date->format('Y-m-d').substr($slot['start'],10);
+                $original = self::shiftDays($date->format('Y-m-d').substr($anchor,10),$shift);
+                if (isset($slot['exceptions'][$original]) || !self::isOccurrence($slot,$original)) {
                     continue;
                 }
-                $matches = match ($slot['repeat']) {
-                    'daily'=>true, 'weekly'=>$date->format('N') === $first->format('N'), default=>$occurrence === $slot['start'],
-                };
-                if ($matches) {
-                    $rows[] = ['id'=>$id,'title'=>$slot['title'],'start'=>$occurrence,'original'=>$occurrence,'repeat'=>$slot['repeat']];
+                $row = self::occurrence((string)$id,$slot,$original,$occurrence,[]);
+                if ($date >= $day || self::endsAfter($row,$day)) {
+                    $rows[] = $row;
                 }
             }
             foreach ($slot['exceptions'] as $original=>$replacement) {
-                if ($replacement >= $day->format('Y-m-d') && $replacement < $end->format('Y-m-d')) {
-                    $rows[] = ['id'=>$id,'title'=>$slot['title'],'start'=>$replacement,'original'=>$original,'repeat'=>$slot['repeat']];
+                $override = self::exception($replacement);
+                $start = $override['start'] ?? self::scheduledAt($slot,$original);
+                if (!empty($override['skip']) || $start >= $endKey || (!$includeOverlaps && $start < $dayKey)) {
+                    continue;
+                }
+                $row = self::occurrence((string)$id,$slot,$original,$start,$override);
+                if ($start >= $dayKey || self::endsAfter($row,$day)) {
+                    $rows[] = $row;
                 }
             }
         }
@@ -65,11 +266,19 @@ final class Agenda
         return $rows;
     }
 
+    private static function endsAfter(array $row, DateTimeImmutable $day): bool
+    {
+        return $row['end'] !== null && new DateTimeImmutable($row['end']) > $day;
+    }
+
     public static function withProposals(array $state): array
     {
         $rows = self::upcoming($state['agenda']);
         foreach ($rows as &$slot) {
-            $slot['proposal'] = $state['proposals'][$slot['id']][$slot['start']] ?? null;
+            $definition = $state['agenda'][$slot['id']];
+            $series = $definition['series'] ?? $slot['id'];
+            $slot['project'] = $definition['project'] ?? null;
+            $slot['proposal'] = $state['proposals'][$series][$slot['start']] ?? null;
         }
         return $rows;
     }

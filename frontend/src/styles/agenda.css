@@ -1,0 +1,70 @@
+.agenda-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.agenda-navigation {
+  display: flex;
+  gap: 6px;
+}
+
+.agenda-navigation button {
+  min-height: 36px;
+  padding: 6px 12px;
+}
+
+.agenda-navigation .agenda-arrow {
+  min-width: 38px;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.agenda-error {
+  margin-bottom: 12px;
+}
+
+.agenda-scroll {
+  overflow: auto;
+  border-radius: 8px;
+}
+
+.agenda-calendar {
+  min-width: 650px;
+  height: clamp(440px, 68vh, 720px);
+}
+
+.agenda-calendar > div {
+  --fc-classic-border: var(--line);
+  --fc-classic-today: rgb(105 144 72 / 12%);
+  --fc-classic-now: var(--orange);
+  --fc-classic-muted-foreground: var(--muted);
+}
+
+.agenda-scope {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.agenda-scope label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: normal;
+}
+
+.agenda-scope input {
+  width: auto;
+  accent-color: var(--green);
+}
+
+#fields input[type="color"] {
+  width: 52px;
+  height: 34px;
+  padding: 3px;
+}

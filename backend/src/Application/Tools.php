@@ -10,11 +10,11 @@ use Throwable;
 
 final class Tools
 {
-    // Each definition contains the description, required text arguments and optional text arguments.
+    // Each definition contains the description, required arguments and optional arguments.
     private const DEFINITIONS = [
         'get_context'=>['Consulter les projets, préférences et assistants.',[],[]],
         'get_usage'=>['Consulter les tokens, dépenses, réservations et budget restant.',[],[]],
-        'get_schedule'=>['Lire les occurrences des deux prochaines semaines.',[],[]],
+        'get_schedule'=>['Lire les occurrences des deux prochaines semaines avec leur début, leur durée en minutes, leur fin et, dans project, l’identifiant du projet associé si renseigné.',[],[]],
         'list_rooms'=>['Lire les salons disponibles.',[],[]],
         'get_project'=>['Lire un projet, ses notes, ses leçons et ses dernières séances.',['project'],[]],
         'get_lesson'=>['Lire le contenu et les consignes spécifiques de la leçon.',['project','lesson'],[]],
@@ -31,11 +31,12 @@ final class Tools
         'set_preference'=>['Mémoriser une préférence durable exprimée par l’utilisateur.',['key','value'],[]],
         'save_project'=>['Créer ou actualiser un projet. Fournir son id pour le modifier.',['title','goal'],['id','notes']],
         'save_lesson'=>['Ajouter ou actualiser une leçon dans un projet.',['project','title','content'],['id']],
-        'set_slot'=>['Planifier en heure locale. start au format AAAA-MM-JJTHH:MM, repeat vaut once, daily ou weekly.',['title','start'],['id','project','repeat']],
+        'set_slot'=>['Planifier un créneau à venir en heure locale. start au format AAAA-MM-JJTHH:MM, repeat vaut once, daily ou weekly. La durée par défaut à la création est de 30 minutes.',['title','start'],['id','project','repeat','description','color','duration_minutes']],
         'postpone_slot'=>['Reporter une occurrence précise, avec deux dates au format AAAA-MM-JJTHH:MM.',['id','original','start'],[]],
+        'edit_slot'=>['Modifier un créneau à venir. original identifie son occurrence d’origine, scope vaut occurrence ou following et color utilise #RRGGBB. La durée est modifiable en minutes.',['id','original','scope'],['title','description','color','start','duration_minutes']],
         'send_message'=>['Mettre le texte choisi en file pour Telegram. Le worker confirme ensuite l’envoi dans Activité. Une proposition de créneau peut référencer slot_id et occurrence.',['text'],['slot_id','occurrence']],
     ];
-    private const MASTER_ONLY = ['create_agent','delegate_task','set_preference','save_project','save_lesson','set_slot','postpone_slot','send_message'];
+    private const MASTER_ONLY = ['create_agent','delegate_task','set_preference','save_project','save_lesson','set_slot','postpone_slot','edit_slot','send_message'];
 
     public function __construct(private Program $program, private bool $telegramEnabled) {}
 
@@ -88,7 +89,9 @@ final class Tools
             }
             $properties = [];
             foreach (array_merge($required,$optional) as $key) {
-                $properties[$key] = ['type'=>'string'];
+                $properties[$key] = $key === 'duration_minutes'
+                    ? ['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.']
+                    : ['type'=>'string'];
             }
             $tools[$name] = compact('name','description') + ['inputSchema'=>[
                 'type'=>'object','properties'=>(object)$properties,'required'=>$required,'additionalProperties'=>false,
@@ -108,7 +111,11 @@ final class Tools
             throw new DomainException('Arguments manquants ou inconnus.');
         }
         foreach ($a as $k=>$v) {
-            $a[$k] = Workspace::text($v,24000);
+            if ($k === 'duration_minutes') {
+                continue; // Agenda validates the integer for both creation and editing.
+            }
+            $a[$k] = $k === 'description' && $v === '' && in_array($name,['set_slot','edit_slot'],true)
+                ? '' : Workspace::text($v,24000);
         }
         if (isset($a['project'])) {
             Workspace::item($s['projects'],$a['project']);
@@ -229,16 +236,10 @@ final class Tools
             case 'set_slot':
                 return ['slot'=>Agenda::save($s,$a)];
             case 'postpone_slot':
-                $slot = Workspace::item($s['agenda'],$a['id']);
-                $original = Agenda::time($a['original']);
-                $start = Agenda::time($a['start']);
-                $when = new \DateTimeImmutable($original);
-                $matches = Agenda::upcoming([$a['id']=>array_merge($slot,['exceptions'=>[]])],$when);
-                if (!in_array($original,array_column($matches,'original'),true)) {
-                    throw new DomainException('Occurrence inconnue.');
-                }
-                $s['agenda'][$a['id']]['exceptions'][$original] = $start;
+                Agenda::edit($s,$a + ['scope'=>'occurrence']);
                 return true;
+            case 'edit_slot':
+                return ['slot'=>Agenda::edit($s,$a)];
         }
         throw new DomainException('Outil inconnu.');
     }
@@ -247,14 +248,16 @@ final class Tools
     {
         $slot = $args['slot_id'] ?? null;
         $at = $args['occurrence'] ?? null;
+        $series = null;
         if ($slot !== null || $at !== null) {
             if (!$slot || !$at) {
                 throw new DomainException('Fournir le créneau et son occurrence ensemble.');
             }
             $schedule = Workspace::item($s['agenda'],$slot);
+            $series = $schedule['series'] ?? $slot;
             $at = Agenda::time($at);
-            if (isset($s['proposals'][$slot][$at])) {
-                return $s['proposals'][$slot][$at];
+            if (isset($s['proposals'][$series][$at])) {
+                return $s['proposals'][$series][$at];
             }
             if (!in_array($at,array_column(Agenda::upcoming([$slot=>$schedule],new \DateTimeImmutable($at)),'start'),true)) {
                 throw new DomainException('Occurrence absente de l’agenda.');
@@ -264,9 +267,9 @@ final class Tools
         $id = Workspace::message($s,$room,$agent,$text);
         $result = ['message'=>$id,'at'=>date(DATE_ATOM)];
         $result += $room === null ? ['channel'=>'telegram','status'=>'queued'] : ['room'=>$room];
-        if ($slot !== null) {
-            $s['proposals'][$slot][$at] = $result;
-            $s['messages'][$id]['slot_id'] = $slot;
+        if ($series !== null) {
+            $s['proposals'][$series][$at] = $result;
+            $s['messages'][$id]['slot_id'] = $series;
             $s['messages'][$id]['occurrence'] = $at;
         }
         return $result;

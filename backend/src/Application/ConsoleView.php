@@ -8,7 +8,7 @@ use DomainException;
 
 final class ConsoleView
 {
-    private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot','preference'=>'set_preference'];
+    private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot','edit_slot'=>'edit_slot','preference'=>'set_preference'];
 
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 

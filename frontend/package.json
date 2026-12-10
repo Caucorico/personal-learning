@@ -5,8 +5,10 @@
     "build": "esbuild src/main.jsx --bundle --jsx=automatic --minify --charset=utf8 --outfile=dist/app.js"
   },
   "dependencies": {
+    "@fullcalendar/react": "^7.1.5",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "temporal-polyfill": "^1.0.9"
   },
   "devDependencies": {
     "esbuild": "^0.28.0"

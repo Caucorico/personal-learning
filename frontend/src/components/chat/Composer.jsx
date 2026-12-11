@@ -3,10 +3,11 @@ import { useState } from 'react';
 export function Composer({ room, draftKey, drafts, sendMessage, notify }) {
     const [text, setText] = useState(() => drafts.get(draftKey) || '');
     const [sending, setSending] = useState(false);
+    const canSend = !sending && Boolean(text.trim());
 
     async function submit(event) {
         event.preventDefault();
-        if (sending) return;
+        if (!canSend) return;
         setSending(true);
         try {
             await sendMessage(room, text);
@@ -19,12 +20,20 @@ export function Composer({ room, draftKey, drafts, sendMessage, notify }) {
         }
     }
 
+    function handleKeyDown(event) {
+        if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+        // Some input methods report key code 229 when Enter confirms composed text.
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        event.preventDefault();
+        if (canSend && !event.repeat) event.currentTarget.form.requestSubmit();
+    }
+
     return <form className="composer" onSubmit={submit}>
         <textarea aria-label="Message" name="text" placeholder="Écris ton message…" maxLength={16000}
-            required readOnly={sending} value={text} onChange={event => {
+            required readOnly={sending} value={text} onKeyDown={handleKeyDown} onChange={event => {
                 drafts.set(draftKey, event.target.value);
                 setText(event.target.value);
             }} />
-        <button type="submit" disabled={sending}>Envoyer <span aria-hidden="true">↗</span></button>
+        <button type="submit" disabled={!canSend}>Envoyer <span aria-hidden="true">↗</span></button>
     </form>;
 }

@@ -442,9 +442,75 @@ small {
   border-radius:12px 12px 2px 12px;
 }
 
-.bubble p,.prose {
+.prose {
   white-space:pre-wrap;
   overflow-wrap:anywhere;
+}
+
+.bubble > small {
+  display:block;
+  margin-bottom:4px;
+}
+
+.message-markdown > * {
+  margin-block:0;
+}
+
+.message-markdown > * + * {
+  margin-top:.7rem;
+}
+
+.message-markdown :is(h1,h2,h3,h4,h5,h6) {
+  font:700 1rem/1.35 "DM Sans",system-ui,sans-serif;
+  letter-spacing:normal;
+}
+
+.message-markdown h1 {
+  font-size:1.25rem;
+}
+
+.message-markdown h2 {
+  font-size:1.1rem;
+}
+
+.message-markdown :is(ul,ol) {
+  padding-inline-start:1.5em;
+}
+
+.message-markdown :is(li > ul,li > ol) {
+  margin-block:0;
+}
+
+.message-markdown blockquote {
+  margin-inline:0;
+  border-left:3px solid var(--line);
+  padding-left:.75em;
+  color:var(--muted);
+}
+
+.message-markdown pre {
+  border:1px solid var(--line);
+  border-radius:7px;
+  padding:10px 12px;
+  background:var(--surface);
+  overflow-x:auto;
+  white-space:pre;
+  overflow-wrap:normal;
+}
+
+.message-markdown :not(pre) > code {
+  border-radius:4px;
+  padding:.12em .3em;
+  background:var(--surface);
+}
+
+.message-markdown img {
+  max-width:100%;
+  height:auto;
+}
+
+.message-markdown input[type="checkbox"] {
+  width:auto;
 }
 
 .flow {

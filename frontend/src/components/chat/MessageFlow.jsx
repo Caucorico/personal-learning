@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { agentName, date } from '../../utils/format';
 import { Empty } from '../ui';
+import { MessageMarkdown } from './MessageMarkdown';
 
 const deliveries = {
     queued: 'En attente',
@@ -29,7 +30,7 @@ export function MessageFlow({ state, messages, empty }) {
             const delivery = message.delivery?.map(status => deliveries[status] || status).join(' / ');
             return <article className={mine ? 'bubble mine' : 'bubble'} key={index}>
                 <small>{[author, time, delivery].filter(Boolean).join(' · ')}</small>
-                <p>{message.text}</p>
+                <MessageMarkdown text={message.text} />
             </article>;
         }) : <Empty>{empty}</Empty>}
     </div>;

@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 use Atelier\Application\{Catalog, ConsoleView, Engine, Tools, Workspace};
-use Atelier\Infrastructure\{Curriculum, JsonStore, ModelFactory, Telegram};
+use Atelier\Infrastructure\{Curriculum, JsonStore, ModelFactory, Telegram, WebUsers};
 use Atelier\Infrastructure\Symfony\{AppSecret, ToolsFactory};
-use Atelier\Infrastructure\Symfony\Console\{VerifyCommand, WakeCommand, WorkCommand};
-use Atelier\Infrastructure\Symfony\Http\{ApiController, BrowserController, HttpSubscriber, McpController};
+use Atelier\Infrastructure\Symfony\Console\{CreateUserCommand, VerifyCommand, WakeCommand, WorkCommand};
+use Atelier\Infrastructure\Symfony\Http\{ApiController, AuthController, BrowserController, BrowserSession, HttpSubscriber, McpController};
 use Atelier\Port\{Program, StateStore};
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\{env, inline_service, param, service};
@@ -15,9 +15,11 @@ return static function (ContainerConfigurator $container): void {
         'secret' => '%env(atelier_secret:APP_SECRET)%',
         'session' => [
             'handler_id' => null,
+            'name' => 'ATELIERSESSID',
             'cookie_secure' => 'auto',
             'cookie_httponly' => true,
             'cookie_samesite' => 'strict',
+            'gc_maxlifetime' => BrowserSession::LIFETIME,
         ],
     ]);
 
@@ -25,6 +27,9 @@ return static function (ContainerConfigurator $container): void {
         ->set('atelier.default_data_dir', dirname(__DIR__, 2).'/var')
         ->set('atelier.data_dir', env('APP_DATA')->default('atelier.default_data_dir'))
         ->set('env(APP_SECRET)', '')
+        ->set('env(ATELIER_DB_DSN)', '')
+        ->set('env(ATELIER_DB_USER)', '')
+        ->set('env(ATELIER_DB_PASSWORD)', '')
         ->set('atelier.default_catalog', '[]')
         ->set('env(MCP_TOKEN)', '')
         ->set('env(TELEGRAM_BOT_TOKEN)', '')
@@ -60,11 +65,15 @@ return static function (ContainerConfigurator $container): void {
     $services->set(Engine::class)->arg('$resolve', inline_service(Closure::class)
         ->factory([Closure::class, 'fromCallable'])->args([service(ModelFactory::class)]));
 
+    $services->set(WebUsers::class)->args([env('ATELIER_DB_DSN'), env('ATELIER_DB_USER'), env('ATELIER_DB_PASSWORD')]);
+    $services->set(BrowserSession::class);
+    $services->set(AuthController::class);
     $services->set(BrowserController::class)->arg('$projectDir', param('kernel.project_dir'));
     $services->set(ApiController::class);
     $services->set(McpController::class)->arg('$ownerToken', env('MCP_TOKEN'));
     $services->set(HttpSubscriber::class);
 
+    $services->set(CreateUserCommand::class);
     $services->set(WakeCommand::class);
     $services->set(WorkCommand::class)->arg('$dataDir', param('atelier.data_dir'));
     $services->set(VerifyCommand::class)->arg('$projectDir', param('kernel.project_dir'));

@@ -1,8 +1,16 @@
 name: atelier-personnel
-x-app: &app
+x-app-image: &app-image
   build: .
   image: atelier-personnel:local
-  environment:
+x-db-env: &db-env
+  PGHOST: db
+  PGDATABASE: atelier
+  PGCONNECT_TIMEOUT: 3
+  ATELIER_DB_USER: atelier
+  ATELIER_DB_PASSWORD: ${ATELIER_DB_PASSWORD:-atelier-local}
+x-app: &app
+  <<: *app-image
+  environment: &app-env
     APP_DATA: /var/lib/atelier
     APP_ENV: ${APP_ENV:-dev}
     APP_SECRET: ${APP_SECRET:-}
@@ -25,9 +33,40 @@ x-app: &app
 services:
   backend:
     <<: *app
+    environment:
+      <<: [*app-env, *db-env]
+      ATELIER_DB_DSN: 'pgsql:'
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, auth-db]
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     command: ["php", "-S", "0.0.0.0:8080", "-t", "public", "public/index.php"]
+  migrate:
+    <<: *app-image
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [auth-db]
+    command: ["php", "vendor/bin/doctrine-migrations", "migrate", "--no-interaction"]
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: atelier
+      POSTGRES_USER: atelier
+      POSTGRES_PASSWORD: ${ATELIER_DB_PASSWORD:-atelier-local}
+    volumes:
+      - atelier-users:/var/lib/postgresql/data
+    networks: [auth-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U atelier -d atelier"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
   worker:
     <<: *app
     command: ["php", "bin/console", "atelier:work"]
@@ -37,3 +76,7 @@ services:
     command: ["crond", "-f", "-l", "8"]
 volumes:
   atelier-data: {}
+  atelier-users: {}
+networks:
+  auth-db:
+    internal: true

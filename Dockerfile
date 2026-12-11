@@ -7,6 +7,10 @@ RUN npm run build
 
 FROM composer:2 AS composer
 FROM php:8.4-cli-alpine
+RUN apk add --no-cache libpq \
+    && apk add --no-cache --virtual .pgsql-build-deps $PHPIZE_DEPS libpq-dev \
+    && docker-php-ext-install pdo_pgsql \
+    && apk del .pgsql-build-deps
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 WORKDIR /app/backend
 COPY backend/composer.* ./

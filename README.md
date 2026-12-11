@@ -4,13 +4,21 @@ Application personnelle sous Docker, avec une interface React dans `frontend/` e
 
 ## Premier lancement
 
-Depuis ce dossier, Docker Compose démarre l’interface, le worker et le cron avec la commande suivante.
+Depuis ce dossier, Docker Compose démarre PostgreSQL, applique les migrations Doctrine et lance l’interface, le worker et le cron.
 
 ```sh
 docker compose up -d --build
 ```
 
-Ouvrir l’[atelier local](http://127.0.0.1:8080). Le simulateur local et le plafond initial de **0 USD** permettent de découvrir l’application sans clé API. Envoie un message dans **Aujourd’hui**. Il apparaît dans le salon Général, le worker consulte l’agenda avec un outil et la réponse arrive dans ce même salon. Le simulateur sait effectuer cette démonstration et terminer un réveil silencieusement. Pour discuter librement et confier des missions autonomes au Master, configure un modèle distant.
+Crée un compte web depuis le terminal. La commande te demande de saisir puis de confirmer un mot de passe d’au moins 15 caractères, avec une saisie masquée.
+
+```sh
+docker compose exec backend php bin/console atelier:user:create guillaume
+```
+
+Ouvre l’[atelier local](http://127.0.0.1:8080) et connecte-toi. Chaque compte accède au même atelier. Tu peux te déconnecter depuis l’en-tête de l’interface.
+
+Le simulateur local et le plafond initial de **0 USD** permettent de découvrir l’application sans clé API. Envoie un message dans **Aujourd’hui**. Il apparaît dans le salon Général, le worker consulte l’agenda avec un outil et la réponse arrive dans ce même salon. Le simulateur sait effectuer cette démonstration et terminer un réveil silencieusement. Pour discuter librement et confier des missions autonomes au Master, configure un modèle distant.
 
 L’interface synchronise les données toutes les trois secondes quand l’onglet est visible. Le code React se trouve dans `frontend/src/`, avec les pages dans `pages/` et les composants d’interface dans `components/`. Docker compile le JavaScript et les styles avec esbuild et npm. Pour appliquer une modification du frontend, reconstruis le service web avec `docker compose up -d --build --no-deps backend`.
 
@@ -79,7 +87,7 @@ Si le fournisseur laisse l’issue d’un appel incertaine, la réservation rest
 
 ## Connexions facultatives
 
-**Client MCP externe.** Tu peux laisser `MCP_TOKEN=` vide pour utiliser l’interface web et le Master lancé par le cron. L’interface locale s’ouvre sans connexion utilisateur. Quand le modèle demande à consulter l’agenda, par exemple, l’application PHP exécute l’outil et lui renvoie le résultat. Pour appeler un modèle distant, elle utilise la clé API de son fournisseur.
+**Client MCP externe.** Tu peux laisser `MCP_TOKEN=` vide pour utiliser l’interface web avec ton compte et le Master lancé par le cron. Quand le modèle demande à consulter l’agenda, par exemple, l’application PHP exécute l’outil et lui renvoie le résultat. Pour appeler un modèle distant, elle utilise la clé API de son fournisseur.
 
 Si tu relies un autre programme à l’atelier via `http://127.0.0.1:8080/mcp`, ce programme est un *client MCP*. Pour lui donner les droits du Master, tu peux choisir un jeton secret, le mettre dans `MCP_TOKEN` et renseigner la même valeur dans le client. À chaque requête, le client envoie le mot `Bearer` suivi d’un espace et du jeton dans l’en-tête HTTP `Authorization`. Avec la valeur fictive du fichier ci-dessus, cela donne l’en-tête suivant.
 
@@ -105,6 +113,10 @@ Le nom `@…` de ton bot est public. Une fois `TELEGRAM_CHAT_ID` configuré, le 
 
 ## Stockage et vérifications
 
+PostgreSQL stocke les comptes web et les hachages Argon2id dans le volume `atelier-personnel_atelier-users`. La base est accessible au backend sur un réseau Docker interne. Tu peux définir `ATELIER_DB_PASSWORD` dans `.env` avant la première initialisation du volume. Ce paramètre concerne PostgreSQL. Le mot de passe du compte web est choisi dans la commande de création du compte.
+
+Les migrations versionnées se trouvent dans `backend/migrations/`. Doctrine Migrations utilise DBAL pour gérer le schéma PostgreSQL. Au démarrage, le service `migrate` applique les versions en attente avant que le service web se lance. Pour afficher l’état des migrations, utilise `docker compose run --rm migrate php vendor/bin/doctrine-migrations status`.
+
 Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. L’interface est destinée à un usage personnel en boucle locale.
 
 Le noyau, les contrôleurs HTTP et les commandes Symfony sont dans `backend/src/Infrastructure/Symfony/`. Le conteneur assemble les services et relie les ports à leurs adaptateurs dans `backend/config/services.php`. Les couches `Application` et `Port` restent indépendantes de Symfony. Docker Compose utilise le mode `dev` par défaut. Définis `APP_ENV=prod` dans le fichier `.env` pour activer le mode production.
@@ -112,13 +124,13 @@ Le noyau, les contrôleurs HTTP et les commandes Symfony sont dans `backend/src/
 Symfony dispose d’un secret généré localement dans le volume de données lorsqu’il en a besoin. Pour utiliser un secret géré séparément, définis `APP_SECRET` dans `.env`.
 
 ```sh
-docker compose run --rm --no-deps backend php bin/console atelier:verify
+docker compose run --rm backend php bin/console atelier:verify
 docker compose ps
 docker compose logs -f worker cron
 ```
 
-Les tests Pest se trouvent dans `backend/tests/Unit/` et `backend/tests/Feature/`. La commande de vérification utilise des données temporaires, des modèles simulés et un serveur HTTP éphémère. Elle couvre notamment une mission déléguée, le budget partagé, les échanges MCP et le trajet d’un message du navigateur au worker.
+Les tests Pest se trouvent dans `backend/tests/Unit/` et `backend/tests/Feature/`. La commande de vérification utilise des données temporaires, des modèles simulés et un serveur HTTP éphémère. Les tests HTTP utilisent des schémas PostgreSQL temporaires. La suite couvre notamment la connexion web, une mission déléguée, le budget partagé, les échanges MCP et le trajet d’un message du navigateur au worker.
 
-Pour exécuter directement la suite Pest dans Docker, utiliser `docker compose run --rm --no-deps backend composer test:ci`.
+Pour exécuter directement la suite Pest dans Docker, utiliser `docker compose run --rm backend composer test:ci`.
 
 Pour arrêter l’application en conservant les données, utiliser `docker compose down`.

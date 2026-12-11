@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { action } from './api/client';
+import { action, post } from './api/client';
 import { ActionDialog } from './components/forms/ActionDialog';
 import { actionForm } from './components/forms/actionForm';
 import { Empty, Pending } from './components/ui';
@@ -51,7 +51,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     }
 }
 
-export function App() {
+export function App({ username }) {
     const hash = useSyncExternalStore(subscribeToHash, getHash);
     const [path, search = ''] = hash.slice(1).split('?');
     const [requested, id, lesson] = path.split('/');
@@ -65,6 +65,7 @@ export function App() {
     const [period, setPeriod] = useState('budget');
     const [form, setForm] = useState(null);
     const [notice, setNotice] = useState(null);
+    const [signingOut, setSigningOut] = useState(false);
     const main = useRef(null);
     const drafts = useRef(new Map());
     const pendingMessages = useRef(new Map());
@@ -78,6 +79,17 @@ export function App() {
     const refresh = () => setRevision(value => value + 1);
     const notify = text => setNotice({ text });
     const openForm = (kind, entity = '', defaults) => setForm(actionForm(kind, entity, state, defaults));
+
+    async function signOut() {
+        setSigningOut(true);
+        try {
+            await post('/auth/logout', {});
+            window.location.reload();
+        } catch (error) {
+            notify(error.message);
+            setSigningOut(false);
+        }
+    }
 
     async function sendMessage(room, text) {
         const key = room + '|' + text;
@@ -100,12 +112,15 @@ export function App() {
                     {Object.entries(pages).map(([key, [label, icon]]) => <a key={key} href={'#' + key}
                         aria-current={page === key ? 'page' : undefined}><i aria-hidden="true">{icon}</i>{label}</a>)}
                 </nav>
-                <div className="identity"><b aria-hidden="true">●</b><span>Mon espace<small>Profil personnel</small></span></div>
+                <div className="identity"><b aria-hidden="true">●</b><span>{username}</span></div>
             </aside>
             <main id="main" tabIndex={-1} ref={main}>
                 <div className="topline">
                     <span>Atelier personnel <span aria-hidden="true">/</span> <b>{title}</b></span>
-                    <time>{state && date(state, state.now, { weekday: 'long', day: 'numeric', month: 'long' })}</time>
+                    <div className="topline-actions">
+                        {state && <time>{date(state, state.now, { weekday: 'long', day: 'numeric', month: 'long' })}</time>}
+                        <button className="secondary" type="button" disabled={signingOut} onClick={signOut}>Se déconnecter</button>
+                    </div>
                 </div>
                 <header className="pagehead">
                     <h1>{title}</h1>

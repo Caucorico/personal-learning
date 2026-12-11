@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use PDO;
 use RuntimeException;
+use Throwable;
 
 final class HttpServer
 {
@@ -15,7 +17,9 @@ final class HttpServer
 
     private string $address;
     private array $environment;
-    private ?array $csrfHeaders = null;
+    private PDO $database;
+    private string $schema;
+    private ?array $browserHeaders = null;
     /** @var resource */
     private $process;
 
@@ -28,19 +32,43 @@ final class HttpServer
         $this->address = stream_socket_get_name($socket, false);
         fclose($socket);
 
+        $dsn = getenv('ATELIER_DB_DSN');
+        if ($dsn === false || $dsn === '') {
+            throw new RuntimeException('Les tests HTTP requièrent la base PostgreSQL configurée dans Docker Compose.');
+        }
+        $this->database = new PDO($dsn, (string) getenv('ATELIER_DB_USER'), (string) getenv('ATELIER_DB_PASSWORD'));
+        $this->schema = 'test_'.bin2hex(random_bytes(10));
+        $this->database->exec('CREATE SCHEMA '.$this->schema);
+
         $this->environment = [
             'APP_DATA' => $directory,
             'APP_ENV' => 'test',
             'APP_DEBUG' => '0',
+            'PGOPTIONS' => '-c search_path='.$this->schema,
             'MODEL_CATALOG' => '[]',
             'TELEGRAM_CHAT_ID' => '',
             'TELEGRAM_BOT_TOKEN' => '',
             'MCP_TOKEN' => 'http-test-only',
         ] + getenv();
         $log = $directory.'/http-server.log';
-        $this->process = $this->start([
-            PHP_BINARY, '-d', 'session.save_path='.$directory, '-S', $this->address, '-t', 'public', 'public/index.php',
-        ], [2 => ['file', $log, 'w']] + self::STREAMS);
+        try {
+            $this->database->exec('SET search_path TO '.$this->schema);
+            $migrationLog = $directory.'/migrations.log';
+            $migrationOutput = ['file', $migrationLog, 'a'];
+            $migration = $this->start(
+                [PHP_BINARY, 'vendor/bin/doctrine-migrations', 'migrate', '--no-interaction'],
+                [1 => $migrationOutput, 2 => $migrationOutput] + self::STREAMS,
+            );
+            if (proc_close($migration) !== 0) {
+                throw new RuntimeException('Les migrations de test ont échoué. '.trim(file_get_contents($migrationLog)));
+            }
+            $this->process = $this->start([
+                PHP_BINARY, '-d', 'session.save_path='.$directory, '-S', $this->address, '-t', 'public', 'public/index.php',
+            ], [2 => ['file', $log, 'w']] + self::STREAMS);
+        } catch (Throwable $error) {
+            $this->dropSchema();
+            throw $error;
+        }
 
         for ($attempt = 0; $attempt < 80; ++$attempt) {
             $output = file_get_contents($log);
@@ -57,8 +85,13 @@ final class HttpServer
         throw new RuntimeException('Le serveur HTTP de test n’a pas démarré. '.trim($output));
     }
 
-    public function request(string $path, string $method = 'GET', array $headers = [], ?array $body = null): array
+    public function request(string $path, string $method = 'GET', array $headers = [], ?array $body = null, bool $authenticate = true): array
     {
+        if ($authenticate && str_starts_with($path, '/api/')) {
+            $this->browserHeaders ??= $this->login();
+            $headers[] = $this->browserHeaders[0];
+        }
+
         $context = stream_context_create(['http' => [
             'method' => $method,
             'timeout' => 3,
@@ -84,9 +117,9 @@ final class HttpServer
 
     public function action(string $action, array $arguments): array
     {
-        $this->csrfHeaders ??= $this->browserHeaders();
+        $this->browserHeaders ??= $this->login();
 
-        return $this->json('/api/action', 'POST', $this->csrfHeaders, ['action' => $action, 'args' => $arguments]);
+        return $this->json('/api/action', 'POST', [$this->browserHeaders[1]], ['action' => $action, 'args' => $arguments]);
     }
 
     public function rpc(string $tool, ?array $arguments = null, int $id = 1): array
@@ -109,19 +142,52 @@ final class HttpServer
     {
         proc_terminate($this->process);
         proc_close($this->process);
+        $this->dropSchema();
     }
 
-    private function browserHeaders(): array
+    public function createUser(string $username, string $password): void
     {
-        $page = $this->request('/');
-        if (preg_match('/name="csrf" content="([^"]+)"/', $page['body'], $token) === 1) {
-            foreach ($page['headers'] as $header) {
-                if (preg_match('/^Set-Cookie: ([^;]+)/i', $header, $cookie) === 1) {
-                    return ['Cookie: '.$cookie[1], 'X-CSRF-Token: '.$token[1]];
-                }
+        $statement = $this->database->prepare('INSERT INTO web_users (username, password_hash) VALUES (?, ?)');
+        $statement->execute([$username, password_hash($password, PASSWORD_ARGON2ID)]);
+    }
+
+    public static function cookie(array $response): string
+    {
+        foreach (array_reverse($response['headers']) as $header) {
+            if (preg_match('/^Set-Cookie: (ATELIERSESSID=[^;]+)/i', $header, $cookie) === 1) {
+                return 'Cookie: '.$cookie[1];
             }
         }
-        throw new RuntimeException('La page ne fournit pas de session web avec jeton CSRF.');
+        throw new RuntimeException('La réponse ne fournit pas de cookie de session web.');
+    }
+
+    public static function csrf(array $response): string
+    {
+        if (preg_match('/name="csrf" content="([^"]+)"/', $response['body'], $token) !== 1) {
+            throw new RuntimeException('La page ne fournit pas de jeton CSRF.');
+        }
+
+        return 'X-CSRF-Token: '.$token[1];
+    }
+
+    private function login(): array
+    {
+        $username = 'pest';
+        $password = 'identifiants de test locaux';
+        $this->createUser($username, $password);
+        $page = $this->request('/');
+        $login = $this->request('/auth/login', 'POST', [self::cookie($page), self::csrf($page)], compact('username', 'password'));
+        if ($login['status'] !== 200) {
+            throw new RuntimeException('La connexion web de test a échoué. '.$login['body']);
+        }
+        $cookie = self::cookie($login);
+
+        return [$cookie, self::csrf($this->request('/', headers: [$cookie]))];
+    }
+
+    private function dropSchema(): void
+    {
+        $this->database->exec('DROP SCHEMA '.$this->schema.' CASCADE');
     }
 
     /** @return resource */

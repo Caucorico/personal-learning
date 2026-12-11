@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script>
 </head>
 <body>
-  <div id="atelier-root"><p>Ouverture de l’atelier…</p></div>
+  <div id="atelier-root" data-username="<?= htmlspecialchars($username ?? '', ENT_QUOTES) ?>"><p>Ouverture de l’atelier…</p></div>
   <noscript>Active JavaScript pour ouvrir l’atelier.</noscript>
 </body>
 </html>

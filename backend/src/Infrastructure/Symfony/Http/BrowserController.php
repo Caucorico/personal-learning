@@ -6,19 +6,24 @@ namespace Atelier\Infrastructure\Symfony\Http;
 use Atelier\Application\ConsoleView;
 use Atelier\Port\StateStore;
 use Symfony\Component\HttpFoundation\{JsonResponse, Request, Response};
-use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Attribute\Route;
 
 #[AsController]
 final class BrowserController
 {
-    public function __construct(private string $projectDir, private ConsoleView $view, private StateStore $store) {}
+    public function __construct(
+        private string $projectDir,
+        private ConsoleView $view,
+        private StateStore $store,
+        private BrowserSession $browserSession,
+    ) {}
 
     #[Route('/', name: 'atelier_home', methods: ['GET'])]
     public function home(Request $request): Response
     {
-        $csrf = $this->csrfToken($request->getSession());
+        $username = $this->browserSession->username($request);
+        $csrf = $this->browserSession->csrfToken($request->getSession());
         ob_start();
         try {
             require $this->projectDir.'/templates/atelier.php';
@@ -45,27 +50,12 @@ final class BrowserController
     #[Route('/api/action', name: 'atelier_action', methods: ['POST'])]
     public function action(Request $request): Response
     {
-        $session = $request->getSession();
-        $csrf = $this->csrfToken($session);
-        $session->save();
-        if (!hash_equals($csrf, $request->headers->get('X-CSRF-Token', ''))) {
-            return new Response('', 403);
-        }
+        $this->browserSession->requireCsrf($request);
+        $request->getSession()->save();
 
         $body = $request->toArray();
         $result = $this->view->submitAction($this->store, $body['action'] ?? '', $body['args'] ?? []);
 
         return new JsonResponse(['result' => $result]);
-    }
-
-    private function csrfToken(SessionInterface $session): string
-    {
-        $token = $session->get('csrf');
-        if ($token === null) {
-            $token = bin2hex(random_bytes(24));
-            $session->set('csrf', $token);
-        }
-
-        return $token;
     }
 }

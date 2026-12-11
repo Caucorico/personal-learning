@@ -116,7 +116,7 @@ button.secondary.danger {
   letter-spacing:-.05em;
 }
 
-.brand small,.identity small {
+.brand small {
   display:block;
   color:#b9cbbf;
   font:400 .76rem/1.5 system-ui;
@@ -187,6 +187,15 @@ button.secondary.danger {
   font-weight:700;
 }
 
+.identity span {
+  overflow-wrap:anywhere;
+  min-width:0;
+}
+
+.identity b {
+  flex-shrink:0;
+}
+
 main {
   width:100%;
   max-width:1540px;
@@ -200,8 +209,44 @@ main {
   display:flex;
   justify-content:space-between;
   align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  align-items:center;
   color:var(--muted);
   font-size:.81rem;
+}
+
+.topline-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px 16px;
+}
+
+.login {
+  display:grid;
+  place-items:center;
+  max-width:none;
+  min-height:100vh;
+  padding:24px;
+}
+
+.login-card {
+  width:min(100%, 410px);
+  padding:clamp(22px,6vw,36px);
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:var(--surface);
+}
+
+.login-card h1 {
+  margin:18px 0 22px;
+  font-size:1.55rem;
+}
+
+.login-card button {
+  width:100%;
+  margin-top:10px;
 }
 
 .topline span span {
@@ -882,6 +927,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   }
   main {
     padding:0 14px 40px;
+  }
+  .login {
+    padding:16px;
   }
   .pagehead {
     margin:20px 0;

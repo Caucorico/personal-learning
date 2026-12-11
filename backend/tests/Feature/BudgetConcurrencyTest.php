@@ -7,9 +7,10 @@ it('partage le plafond entre deux processus concurrents', function () {
     });
     $script = <<<'PHP'
         require 'vendor/autoload.php';
-        $app = new Atelier\Bootstrap($argv[1]);
+        date_default_timezone_set(getenv('APP_TIMEZONE') ?: 'Europe/Paris');
+        $store = new Atelier\Infrastructure\JsonStore($argv[1], Atelier\Application\Workspace::initial());
         try {
-            $app->store->change(static function (&$state) {
+            $store->change(static function (&$state) {
                 Atelier\Application\Budget::reserve($state, 'master', 'test', [
                     'context' => 1000, 'output' => 100, 'input_rate' => 1000000, 'output_rate' => 1000000,
                 ], 'parallel');

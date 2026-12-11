@@ -4,6 +4,8 @@ x-app: &app
   image: atelier-personnel:local
   environment:
     APP_DATA: /var/lib/atelier
+    APP_ENV: ${APP_ENV:-dev}
+    APP_SECRET: ${APP_SECRET:-}
     APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Paris}
     MODEL_CATALOG: ${MODEL_CATALOG:-[]}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -16,6 +18,7 @@ x-app: &app
     - atelier-data:/var/lib/atelier
     - ./backend/src:/app/backend/src:ro
     - ./backend/bin:/app/backend/bin:ro
+    - ./backend/config:/app/backend/config:ro
     - ./backend/public/index.php:/app/backend/public/index.php:ro
     - ./backend/templates:/app/backend/templates:ro
     - ./backend/tests:/app/backend/tests:ro

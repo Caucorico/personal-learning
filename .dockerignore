@@ -2,6 +2,7 @@
 .env
 var
 backend/vendor
+backend/var
 backend/.phpunit.cache
 frontend/node_modules
 frontend/dist

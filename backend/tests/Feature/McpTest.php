@@ -1,24 +1,43 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Infrastructure\Mcp;
-use Symfony\Component\HttpFoundation\Request;
+use Tests\Support\HttpServer;
+
+beforeEach(function () {
+    $this->http = new HttpServer($this->app->dir);
+});
+
+afterEach(function () {
+    ($this->http ?? null)?->stop();
+});
 
 it('rejette un appel MCP sans authentification', function () {
-    $response = Mcp::handle($this->app, Request::create('/mcp', 'POST'));
+    $response = $this->http->request('/mcp', 'POST');
 
-    expect($response->getStatusCode())->toBe(401);
+    expect($response['status'])->toBe(401);
+    expect(implode("\n", $response['headers']))->toContain('WWW-Authenticate: Bearer')->not->toContain('Set-Cookie:');
+});
+
+it('authentifie MCP avant de vérifier la méthode HTTP et applique la restriction d’origine', function () {
+    $authorization = ['Authorization: Bearer http-test-only'];
+    $unauthenticated = $this->http->request('/mcp');
+    $authenticated = $this->http->request('/mcp', 'GET', $authorization);
+    $foreignOrigin = $this->http->request('/mcp', 'POST', [...$authorization, 'Origin: https://example.invalid']);
+
+    expect($unauthenticated['status'])->toBe(401);
+    expect($authenticated['status'])->toBe(405);
+    expect(implode("\n", $authenticated['headers']))->toContain('Allow: POST');
+    expect($foreignOrigin['status'])->toBe(403);
 });
 
 it('initialise un client MCP authentifié et limite ses outils au rôle de l’assistant', function () {
     $assistant = $this->tool('create_agent', ['name' => 'Ada', 'role' => 'Assister sur le moteur'])['agent_id'];
     $token = $this->app->store->change(fn (&$state) => $this->view->act($state, 'token', ['agent' => $assistant]));
-    $rpc = function (string $method, array $params = []) use ($token): array {
-        $request = Request::create('/mcp', 'POST', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$token], json_encode([
+    $authorization = ['Authorization: Bearer '.$token];
+    $rpc = function (string $method, array $params = []) use ($authorization): array {
+        return $this->http->json('/mcp', 'POST', $authorization, [
             'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params,
-        ], JSON_THROW_ON_ERROR));
-
-        return json_decode(Mcp::handle($this->app, $request)->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        ]);
     };
 
     $initialization = $rpc('initialize', ['protocolVersion' => '2025-11-25']);
@@ -32,8 +51,8 @@ it('initialise un client MCP authentifié et limite ses outils au rôle de l’a
 
     $this->tool('delete_agent', ['id' => $assistant]);
 
-    $request = Request::create('/mcp', 'POST', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$token], json_encode([
+    $response = $this->http->request('/mcp', 'POST', $authorization, [
         'jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list',
-    ], JSON_THROW_ON_ERROR));
-    expect(Mcp::handle($this->app, $request)->getStatusCode())->toBe(403);
+    ]);
+    expect($response['status'])->toBe(403);
 });

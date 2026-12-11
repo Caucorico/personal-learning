@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Atelier\Application\{Agenda,Workspace};
-use Atelier\Bootstrap;
+use Atelier\Infrastructure\JsonStore;
 
 it('donne accès aux 365 leçons et à leurs consignes d’origine', function () {
     $modules = $this->app->program->modules();
@@ -52,11 +52,11 @@ it('répond après un appel d’outil et conserve la conversation après réouve
     $this->app->engine->next();
 
     $state = $this->app->store->read();
-    $reopened = new Bootstrap($this->app->dir);
+    $reopened = new JsonStore($this->app->dir, Workspace::initial());
 
     expect($state['usage'])->toHaveCount(2);
     expect(array_column($state['messages'], 'author'))->toBe(['user', 'master']);
-    expect($reopened->store->read()['messages'])->toBe($state['messages']);
+    expect($reopened->read()['messages'])->toBe($state['messages']);
 });
 
 it('reporte une occurrence sans modifier la récurrence', function () {

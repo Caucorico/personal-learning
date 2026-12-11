@@ -30,6 +30,8 @@ final class HttpServer
 
         $this->environment = [
             'APP_DATA' => $directory,
+            'APP_ENV' => 'test',
+            'APP_DEBUG' => '0',
             'MODEL_CATALOG' => '[]',
             'TELEGRAM_CHAT_ID' => '',
             'TELEGRAM_BOT_TOKEN' => '',

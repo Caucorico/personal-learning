@@ -1,31 +1,36 @@
 <?php
 declare(strict_types=1);
 
-namespace Atelier\Infrastructure;
+namespace Atelier\Infrastructure\Symfony\Http;
 
+use Atelier\Application\Tools;
 use Atelier\Application\Workspace;
-use Atelier\Bootstrap;
-use Symfony\Component\HttpFoundation\{JsonResponse,Request,Response};
-use Throwable;
+use Atelier\Port\StateStore;
+use Symfony\Component\HttpFoundation\{JsonResponse, Request, Response};
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
 
-final class Mcp
+#[AsController]
+final class McpController
 {
     private const VERSIONS = ['2025-11-25','2025-06-18','2025-03-26'];
 
-    public static function handle(Bootstrap $app, Request $request): Response
+    public function __construct(private StateStore $store, private Tools $tools, private string $ownerToken) {}
+
+    #[Route('/mcp', name: 'atelier_mcp')]
+    public function __invoke(Request $request): Response
     {
         $auth = $request->headers->get('Authorization','');
         if (!str_starts_with($auth,'Bearer ')) {
             return new Response('',401,['WWW-Authenticate'=>'Bearer']);
         }
         $token = substr($auth,7);
-        $owner = getenv('MCP_TOKEN') ?: '';
         if ($token === '') {
             return new Response('',403);
         }
         $agent = 'master';
-        if ($owner === '' || !hash_equals($owner,$token)) {
-            $state = $app->store->read();
+        if (!$this->ownerToken || !hash_equals($this->ownerToken,$token)) {
+            $state = $this->store->read();
             $agent = array_search(hash('sha256',$token),$state['agent_tokens'] ?? [],true);
             if ($agent === false || !isset(Workspace::active($state['agents'])[$agent])) {
                 return new Response('',403);
@@ -59,8 +64,8 @@ final class Mcp
                 'initialize'=>['protocolVersion'=>in_array($params['protocolVersion'] ?? '',self::VERSIONS,true) ? $params['protocolVersion'] : self::VERSIONS[0],
                     'capabilities'=>['tools'=>(object)[]],'serverInfo'=>['name'=>'atelier-personnel','version'=>'0.1.0']],
                 'ping'=>(object)[],
-                'tools/list'=>['tools'=>array_values($app->tools->definitions($agent))],
-                'tools/call'=>self::call($app,$agent,$params,$id),
+                'tools/list'=>['tools'=>array_values($this->tools->definitions($agent))],
+                'tools/call'=>$this->call($agent,$params,$id),
                 default=>null,
             };
             if ($result === null) {
@@ -72,15 +77,15 @@ final class Mcp
         }
     }
 
-    private static function call(Bootstrap $app, string $agent, array $params, mixed $requestId): array
+    private function call(string $agent, array $params, mixed $requestId): array
     {
         $name = $params['name'] ?? '';
         if (!is_string($name)) {
             throw new \DomainException('Outil inconnu.');
         }
-        $allowed = isset($app->tools->definitions($agent)[$name]);
+        $allowed = isset($this->tools->definitions($agent)[$name]);
         try {
-            $result = $app->tools->invoke($app->store,$agent,$name,$params['arguments'] ?? [],'MCP',
+            $result = $this->tools->invoke($this->store,$agent,$name,$params['arguments'] ?? [],'MCP',
                 ['call_id'=>is_scalar($requestId) ? $requestId : null],refusal:$allowed ? null : 'Outil inconnu.');
             return ['content'=>[['type'=>'text','text'=>json_encode($result,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)]]];
         } catch (\DomainException|\TypeError $e) {

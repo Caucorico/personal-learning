@@ -11,11 +11,21 @@ use Throwable;
 
 final class Telegram
 {
-    public function __construct(private StateStore $store, private string $token, private string $chat, private ?Closure $post = null) {}
+    private string $chat;
+
+    public function __construct(private StateStore $store, private string $token, string $chat, private ?Closure $post = null)
+    {
+        $this->chat = trim($chat);
+    }
+
+    public function isConfigured(): bool
+    {
+        return (bool) $this->token;
+    }
 
     public function hasPrivateChat(): bool
     {
-        return preg_match('/^[1-9][0-9]*$/D', $this->chat) === 1;
+        return $this->isConfigured() && preg_match('/^[1-9][0-9]*$/D', $this->chat) === 1;
     }
 
     private function request(string $method, array $args): mixed

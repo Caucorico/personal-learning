@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use Atelier\Application\ConsoleView;
-use Atelier\Bootstrap;
 use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -12,14 +11,14 @@ use RecursiveIteratorIterator;
 
 abstract class WorkspaceTestCase extends TestCase
 {
-    protected Bootstrap $app;
+    protected WorkspaceFixture $app;
     protected ConsoleView $view;
 
     protected function setUp(): void
     {
         parent::setUp();
         $directory = sys_get_temp_dir().'/atelier-pest-'.bin2hex(random_bytes(6));
-        $this->app = new Bootstrap($directory);
+        $this->app = new WorkspaceFixture($directory);
         $this->view = new ConsoleView($this->app->catalog, $this->app->tools);
     }
 

@@ -14,5 +14,8 @@ RUN COMPOSER_ALLOW_SUPERUSER=1 composer install --no-interaction --prefer-dist -
 COPY backend/ ./
 COPY plan_electronique_advent_of_code_365_jours.json /app/
 COPY --from=frontend /frontend/dist/ ./public/
-RUN mkdir -p /var/lib/atelier && chown www-data:www-data /var/lib/atelier && cp docker/crontab /etc/crontabs/www-data && chmod 600 /etc/crontabs/www-data
+RUN mkdir -p var /var/lib/atelier \
+    && chown www-data:www-data var /var/lib/atelier \
+    && cp docker/crontab /etc/crontabs/www-data \
+    && chmod 600 /etc/crontabs/www-data
 USER www-data

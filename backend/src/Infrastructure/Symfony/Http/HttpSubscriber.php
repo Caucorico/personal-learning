@@ -1,0 +1,65 @@
+<?php
+declare(strict_types=1);
+
+namespace Atelier\Infrastructure\Symfony\Http;
+
+use DomainException;
+use InvalidArgumentException;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\HttpFoundation\{JsonResponse, Response};
+use Symfony\Component\HttpFoundation\Exception\{JsonException, RequestExceptionInterface};
+use Symfony\Component\HttpKernel\Event\{ExceptionEvent, RequestEvent, ResponseEvent};
+use Symfony\Component\HttpKernel\Exception\{BadRequestHttpException, MethodNotAllowedHttpException, NotFoundHttpException};
+use Symfony\Component\HttpKernel\KernelEvents;
+use TypeError;
+
+final class HttpSubscriber implements EventSubscriberInterface
+{
+    public static function getSubscribedEvents(): array
+    {
+        return [
+            KernelEvents::REQUEST => ['restrictToLocalOrigin', 256],
+            KernelEvents::EXCEPTION => ['renderError', 0],
+            KernelEvents::RESPONSE => 'addSecurityHeaders',
+        ];
+    }
+
+    public function restrictToLocalOrigin(RequestEvent $event): void
+    {
+        $request = $event->getRequest();
+        $origin = $request->headers->get('Origin');
+        if (!in_array($request->getHost(), ['127.0.0.1', 'localhost', '[::1]'], true)
+            || ($origin !== null && $origin !== $request->getSchemeAndHttpHost())) {
+            $event->setResponse(new Response('Origine refusée.', 403));
+        }
+    }
+
+    public function renderError(ExceptionEvent $event): void
+    {
+        $error = $event->getThrowable();
+        if ($error instanceof NotFoundHttpException || $error instanceof MethodNotAllowedHttpException) {
+            $response = new Response('Page inconnue.', 404);
+        } elseif ($error instanceof DomainException || $error instanceof InvalidArgumentException || $error instanceof TypeError
+            || $error instanceof JsonException || $error instanceof RequestExceptionInterface || $error instanceof BadRequestHttpException) {
+            $response = new JsonResponse(['error' => $error->getMessage()], 400);
+        } else {
+            error_log($error->getMessage());
+            $response = new JsonResponse(['error' => 'Le serveur n’a pas pu traiter la demande.'], 500);
+        }
+        $event->allowCustomResponseCode();
+        $event->setResponse($response);
+    }
+
+    public function addSecurityHeaders(ResponseEvent $event): void
+    {
+        $route = $event->getRequest()->attributes->get('_route');
+        if (in_array($route, ['atelier_asset', 'atelier_mcp'], true)) {
+            return;
+        }
+
+        $headers = $event->getResponse()->headers;
+        $headers->set('Cache-Control', 'no-store');
+        $headers->set('X-Content-Type-Options', 'nosniff');
+        $headers->set('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+    }
+}

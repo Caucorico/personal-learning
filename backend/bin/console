@@ -2,63 +2,9 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Bootstrap;
-use Atelier\Application\Workspace;
-use Symfony\Component\Console\Application;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\{InputInterface,InputOption};
-use Symfony\Component\Console\Output\OutputInterface;
+use Atelier\Infrastructure\Symfony\Kernel;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 
 require dirname(__DIR__).'/vendor/autoload.php';
-$app = new Bootstrap();
-$cli = new Application('Atelier personnel','0.1.0');
-$cli->add((new Command('atelier:wake'))->setDescription('Planifier le réveil de cette tranche de cinq minutes.')
-    ->setCode(static function () use ($app) {
-        $app->store->change(static function (&$s) { Workspace::wake($s,time()); });
-        return 0;
-    }));
-$cli->add((new Command('atelier:work'))->setDescription('Traiter les messages et missions.')
-    ->addOption('once',null,InputOption::VALUE_NONE,'Traiter au plus une exécution.')
-    ->setCode(static function (InputInterface $input) use ($app) {
-        $lock = fopen($app->dir.'/worker.lock','c');
-        if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) {
-            throw new RuntimeException('Un worker traite déjà cet atelier.');
-        }
-        $lastPoll = 0;
-        $lastTelegramError = null;
-        do {
-            if ($app->telegram && time()-$lastPoll >= 5) {
-                $lastPoll = time();
-                try {
-                    $app->telegram->tick();
-                    $lastTelegramError = null;
-                } catch (Throwable $e) {
-                    $details = array_filter(['source'=>'Telegram','error'=>$e->getMessage(),'code'=>$e->getCode()]);
-                    if ($lastTelegramError !== $details) {
-                        error_log($e->getMessage());
-                        $app->store->change(static function (&$s) use ($details) {
-                            Workspace::event($s,'erreur','Échec de la communication avec Telegram',details:$details);
-                        });
-                        $lastTelegramError = $details;
-                    }
-                }
-            }
-            $worked = $app->engine->next();
-            if ($input->getOption('once')) { break; }
-            if (!$worked) { usleep(650000); }
-        } while (true);
-        return 0;
-    }));
-$cli->add((new Command('atelier:verify'))->setDescription('Tester le parcours local et les invariants dans des données temporaires.')
-    ->setCode(static function (InputInterface $input, OutputInterface $output): int {
-        $root = dirname(__DIR__);
-        $pest = $root.'/vendor/bin/pest';
-        if (!is_file($pest)) {
-            $output->writeln('<error>Installe les dépendances Composer de développement pour exécuter Pest.</error>');
-            return Command::FAILURE;
-        }
-        passthru(escapeshellarg(PHP_BINARY).' '.escapeshellarg($pest).' --ci --configuration '
-            .escapeshellarg($root.'/phpunit.xml'), $status);
-        return $status;
-    }));
-exit($cli->run());
+
+exit((new Application(Kernel::fromEnvironment()))->run());

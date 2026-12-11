@@ -14,23 +14,30 @@ afterEach(function () {
 
 it('sert la page française, la session et le bundle React', function () {
     $page = $this->http->request('/');
-    $asset = $this->http->request('/app.js');
+    $script = $this->http->request('/app.js');
+    $stylesheet = $this->http->request('/app.css');
 
     expect($page['status'])->toBe(200);
     expect($page['body'])->toContain('Atelier personnel', 'id="atelier-root"', 'src="/app.js"');
     expect($page['body'])->toMatch('/name="csrf" content="[^"]+"/');
-    expect(implode("\n", $page['headers']))->toContain('Set-Cookie:');
-    expect($asset['status'])->toBe(200);
-    expect($asset['body'])->toContain('atelier-root', 'react-dom');
-    expect(implode("\n", $asset['headers']))->toContain('application/javascript');
+    $headers = strtolower(implode("\n", $page['headers']));
+    expect($headers)->toContain('set-cookie:', 'httponly', 'samesite=strict', 'content-security-policy:', 'x-content-type-options: nosniff')
+        ->toMatch('/^cache-control: [^\n]*\bno-store\b/m');
+    expect($script['status'])->toBe(200);
+    expect($script['body'])->toContain('atelier-root', 'react-dom');
+    expect(implode("\n", $script['headers']))->toContain('application/javascript');
+    expect($stylesheet['status'])->toBe(200);
+    expect(implode("\n", $stylesheet['headers']))->toContain('text/css');
 });
 
 it('refuse une action sans jeton CSRF et une origine étrangère', function () {
     $missingCsrf = $this->http->request('/api/action', 'POST', [], ['action' => 'wake']);
     $foreignOrigin = $this->http->request('/api/state', 'GET', ['Origin: https://example.invalid']);
+    $foreignHost = $this->http->request('/app.js', 'GET', ['Host: example.invalid']);
 
     expect($missingCsrf['status'])->toBe(403);
     expect($foreignOrigin['status'])->toBe(403);
+    expect($foreignHost['status'])->toBe(403);
 });
 
 it('déduplique le renvoi d’un message et exécute la conversation avec le worker local', function () {

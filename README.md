@@ -1,6 +1,6 @@
 # Atelier personnel
 
-Application personnelle sous Docker, avec une interface React dans `frontend/` et un serveur PHP utilisant des composants Symfony dans `backend/`. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
+Application personnelle sous Docker, avec une interface React dans `frontend/` et un backend Symfony 8.2.1 sous PHP 8.4 dans `backend/`. Le Master coordonne des projets, des séances et des assistants nommés. Le navigateur, le cron, Telegram et les clients MCP accèdent aux mêmes données.
 
 ## Premier lancement
 
@@ -105,7 +105,11 @@ Le nom `@…` de ton bot est public. Une fois `TELEGRAM_CHAT_ID` configuré, le 
 
 ## Stockage et vérifications
 
-Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. Les services web et worker utilisent les composants Symfony HttpFoundation et Console. L’interface de cette version est destinée à un usage personnel en boucle locale.
+Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. L’interface est destinée à un usage personnel en boucle locale.
+
+Le noyau, les contrôleurs HTTP et les commandes Symfony sont dans `backend/src/Infrastructure/Symfony/`. Le conteneur assemble les services et relie les ports à leurs adaptateurs dans `backend/config/services.php`. Les couches `Application` et `Port` restent indépendantes de Symfony. Docker Compose utilise le mode `dev` par défaut. Définis `APP_ENV=prod` dans le fichier `.env` pour activer le mode production.
+
+Symfony dispose d’un secret généré localement dans le volume de données lorsqu’il en a besoin. Pour utiliser un secret géré séparément, définis `APP_SECRET` dans `.env`.
 
 ```sh
 docker compose run --rm --no-deps backend php bin/console atelier:verify

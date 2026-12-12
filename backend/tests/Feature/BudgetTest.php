@@ -6,7 +6,7 @@ use Atelier\Port\Model;
 
 beforeEach(function () {
     $this->catalog = new Catalog('[{"provider":"openai","model":"test","context":1000,"max_output":100,"input_usd_per_million":"10","output_usd_per_million":"20"}]');
-    $this->modelConfig = $this->catalog->models['openai/test'];
+    $this->modelConfig = $this->catalog->models()['openai/test'];
     $view = new ConsoleView($this->catalog, $this->app->tools);
 
     $this->existingAgent = $this->tool('create_agent', ['name' => 'Ada', 'role' => 'Tester le modèle local'])['agent_id'];

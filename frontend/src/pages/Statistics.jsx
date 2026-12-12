@@ -9,7 +9,8 @@ import '../styles/statistics.css';
 const triggers = {
     wake: 'Réveils automatiques',
     user: 'Messages utilisateur',
-    mission: 'Missions et échanges internes',
+    mission: 'Missions et échanges de mission',
+    tutor_exchange: 'Échanges privés avec les tuteurs',
     unknown: 'Déclencheur inconnu'
 };
 const percentage = new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 });

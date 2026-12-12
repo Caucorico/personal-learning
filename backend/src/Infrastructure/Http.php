@@ -32,12 +32,26 @@ final class Http
         return json_decode($result, true, 512, JSON_THROW_ON_ERROR);
     }
 
+    public static function getJson(string $url, array $headers): array
+    {
+        [$code, $body] = self::request($url, $headers, null);
+        if ($body === false || $code < 200 || $code >= 300) {
+            throw new RuntimeException('Liste distante indisponible.'.($code ? ' HTTP '.$code : ''), $code);
+        }
+        return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    }
+
     private static function post(string $url, array $headers, string $body): array
     {
+        return self::request($url, array_merge(['Content-Type: application/json'], $headers), $body);
+    }
+
+    private static function request(string $url, array $headers, ?string $body): array
+    {
         $context = stream_context_create(['http'=>[
-            'method'=>'POST','header'=>implode("\r\n", array_merge(['Content-Type: application/json'], $headers)),
-            'content'=>$body,'timeout'=>65,'follow_location'=>0,'ignore_errors'=>true,
-        ]]);
+            'method'=>$body === null ? 'GET' : 'POST','header'=>implode("\r\n", $headers),
+            'timeout'=>$body === null ? 12 : 65,'follow_location'=>0,'ignore_errors'=>true,
+        ] + ($body === null ? [] : ['content'=>$body])]);
         $result = @file_get_contents($url, false, $context);
         $status = $http_response_header[0] ?? '';
         preg_match('~^HTTP/\S+ (\d{3})~', $status, $match);

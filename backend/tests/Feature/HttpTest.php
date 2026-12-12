@@ -42,6 +42,8 @@ it('refuse une action sans jeton CSRF et une origine étrangère', function () {
 
 it('déduplique le renvoi d’un message et exécute la conversation avec le worker local', function () {
     $message = ['room' => 'general', 'text' => 'Consulter mon agenda', 'request_id' => 'test-retry'];
+    $contextPath = '/api/rooms/general/context';
+    expect($this->http->json($contextPath)['context'])->toMatchArray(['model'=>'local','preview'=>true]);
     $first = $this->http->action('message', $message);
     $retry = $this->http->action('message', $message);
 
@@ -52,6 +54,9 @@ it('déduplique le renvoi d’un message et exécute la conversation avec le wor
     $state = $this->http->json('/api/state');
     expect(array_column($state['messages'], 'author'))->toBe(['user', 'master']);
     expect($state['budget']['cost'])->toBe(0);
+    $context = $this->http->json($contextPath)['context'];
+    expect($context['remaining_estimate'])->toBe($context['window']-$context['input_estimate']-$context['output_reserved'])
+        ->and($context)->not->toHaveKey('preview');
 });
 
 it('restitue le prompt et la réponse de chaque tour du simulateur', function () {

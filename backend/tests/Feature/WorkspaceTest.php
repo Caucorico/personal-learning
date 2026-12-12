@@ -17,7 +17,9 @@ it('garde les échanges de mission privés et remet le bilan au Master', functio
     $project = $this->tool('save_project', ['title' => 'Moteur', 'goal' => 'Déplacer un personnage'])['project'];
     $assistant = $this->tool('create_agent', ['name' => 'Ada', 'role' => 'Assister sur le moteur'])['agent_id'];
     $mission = $this->tool('delegate_task', ['agent_id' => $assistant, 'prompt' => 'Tester un vecteur', 'project' => $project]);
-    $this->tool('message_agent', ['mission_id' => $mission['mission_id'], 'text' => 'question-privee-unique'], $assistant);
+    expect(fn () => $this->tool('message_agent', ['mission_id' => $mission['mission_id'], 'text' => 'Message refusé'], $assistant))
+        ->toThrow(DomainException::class, 'Outil indisponible.');
+    $this->tool('message_agent', ['mission_id' => $mission['mission_id'], 'text' => 'question-privee-unique']);
     $this->tool('post_to_room', ['room_id' => $mission['room_id'], 'text' => 'Question visible'], $assistant);
     $this->tool('submit_result', ['mission_id' => $mission['mission_id'], 'summary' => 'Résultat interne'], $assistant);
 

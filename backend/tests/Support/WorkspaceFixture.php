@@ -22,6 +22,6 @@ final class WorkspaceFixture
         $this->catalog = new Catalog('[]');
         $this->program = new Curriculum($root.'/plan_electronique_advent_of_code_365_jours.json');
         $this->tools = new Tools($this->program, false);
-        $this->engine = new Engine($this->store, $this->tools, $this->catalog, (new ModelFactory([]))(...));
+        $this->engine = new Engine($this->store, $this->tools, $this->catalog, (new ModelFactory())(...));
     }
 }

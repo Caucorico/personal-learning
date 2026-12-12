@@ -39,6 +39,7 @@
   --statistics-wake:#a25b37;
   --statistics-user:var(--green);
   --statistics-mission:#69834b;
+  --statistics-tutor_exchange:#705ba1;
   --statistics-unknown:#626d79;
 }
 
@@ -76,6 +77,7 @@
 .statistics-bars > li { --meter-fill:var(--statistics-user); }
 .statistics-bars > [data-trigger=wake] { --meter-fill:var(--statistics-wake); }
 .statistics-bars > [data-trigger=mission] { --meter-fill:var(--statistics-mission); }
+.statistics-bars > [data-trigger=tutor_exchange] { --meter-fill:var(--statistics-tutor_exchange); }
 .statistics-bars > [data-trigger=unknown] { --meter-fill:var(--statistics-unknown); }
 
 .statistics-bar-label {

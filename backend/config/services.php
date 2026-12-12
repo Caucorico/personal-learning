@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 use Atelier\Application\{Catalog, ConsoleView, Engine, Tools, Workspace};
-use Atelier\Infrastructure\{Curriculum, JsonStore, ModelFactory, Telegram, WebUsers};
+use Atelier\Infrastructure\{Curriculum, JsonStore, ModelDiscovery, ModelFactory, ModelRegistry, Telegram, WebUsers};
 use Atelier\Infrastructure\Symfony\{AppSecret, ToolsFactory};
-use Atelier\Infrastructure\Symfony\Console\{CreateUserCommand, VerifyCommand, WakeCommand, WorkCommand};
-use Atelier\Infrastructure\Symfony\Http\{ApiController, AuthController, BrowserController, BrowserSession, HttpSubscriber, McpController};
+use Atelier\Infrastructure\Symfony\Console\{CreateUserCommand, ImportModelCatalogCommand, VerifyCommand, WakeCommand, WorkCommand};
+use Atelier\Infrastructure\Symfony\Http\{ApiController, AuthController, BrowserController, BrowserSession, HttpSubscriber, McpController, ModelController};
 use Atelier\Port\{Program, StateStore};
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\{env, inline_service, param, service};
@@ -51,17 +51,16 @@ return static function (ContainerConfigurator $container): void {
     $services->set(Telegram::class)
         ->arg('$token', env('TELEGRAM_BOT_TOKEN'))
         ->arg('$chat', env('TELEGRAM_CHAT_ID'));
-    $services->set(Catalog::class)->arg('$json', env('MODEL_CATALOG')->default('atelier.default_catalog'));
+    $services->set(ModelRegistry::class)->args([env('ATELIER_DB_DSN'), env('ATELIER_DB_USER'), env('ATELIER_DB_PASSWORD'),
+        '%env(atelier_secret:APP_SECRET)%']);
+    $services->set(Catalog::class)->arg('$storedModels', inline_service(Closure::class)
+        ->factory([Closure::class, 'fromCallable'])->args([[service(ModelRegistry::class), 'models']]));
     $services->set(Tools::class)
         ->factory([ToolsFactory::class, 'create'])
-        ->args([service(Program::class), service(Telegram::class)]);
+        ->args([service(Program::class), service(Telegram::class), service(Catalog::class)]);
     $services->set(ConsoleView::class);
-    $services->set(ModelFactory::class)
-        ->arg('$keys', [
-            'openai' => env('OPENAI_API_KEY'),
-            'mistral' => env('MISTRAL_API_KEY'),
-            'anthropic' => env('ANTHROPIC_API_KEY'),
-        ]);
+    $services->set(ModelFactory::class);
+    $services->set(ModelDiscovery::class);
     $services->set(Engine::class)->arg('$resolve', inline_service(Closure::class)
         ->factory([Closure::class, 'fromCallable'])->args([service(ModelFactory::class)]));
 
@@ -70,10 +69,18 @@ return static function (ContainerConfigurator $container): void {
     $services->set(AuthController::class);
     $services->set(BrowserController::class)->arg('$projectDir', param('kernel.project_dir'));
     $services->set(ApiController::class);
+    $services->set(ModelController::class);
     $services->set(McpController::class)->arg('$ownerToken', env('MCP_TOKEN'));
     $services->set(HttpSubscriber::class);
 
     $services->set(CreateUserCommand::class);
+    $services->set(ImportModelCatalogCommand::class)
+        ->arg('$json', env('MODEL_CATALOG')->default('atelier.default_catalog'))
+        ->arg('$keys', [
+            'openai' => env('OPENAI_API_KEY'),
+            'mistral' => env('MISTRAL_API_KEY'),
+            'anthropic' => env('ANTHROPIC_API_KEY'),
+        ]);
     $services->set(WakeCommand::class);
     $services->set(WorkCommand::class)->arg('$dataDir', param('atelier.data_dir'));
     $services->set(VerifyCommand::class)->arg('$projectDir', param('kernel.project_dir'));

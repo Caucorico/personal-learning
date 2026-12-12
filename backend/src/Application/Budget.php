@@ -86,6 +86,7 @@ final class Budget
                 'wake'=>'wake',
                 'user'=>'user',
                 'mission', 'message_agent', 'submit_result'=>'mission',
+                'message_master', 'message_tutor'=>'tutor_exchange',
                 default=>'unknown',
             };
             $agent = $usage['agent'];

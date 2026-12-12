@@ -23,7 +23,7 @@ final class HttpServer
     /** @var resource */
     private $process;
 
-    public function __construct(string $directory)
+    public function __construct(string $directory, array $environment = [])
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
         if ($socket === false) {
@@ -40,7 +40,7 @@ final class HttpServer
         $this->schema = 'test_'.bin2hex(random_bytes(10));
         $this->database->exec('CREATE SCHEMA '.$this->schema);
 
-        $this->environment = [
+        $this->environment = $environment + [
             'APP_DATA' => $directory,
             'APP_ENV' => 'test',
             'APP_DEBUG' => '0',
@@ -117,9 +117,14 @@ final class HttpServer
 
     public function action(string $action, array $arguments): array
     {
+        return $this->browserPost('/api/action', ['action' => $action, 'args' => $arguments]);
+    }
+
+    public function browserPost(string $path, array $body): array
+    {
         $this->browserHeaders ??= $this->login();
 
-        return $this->json('/api/action', 'POST', [$this->browserHeaders[1]], ['action' => $action, 'args' => $arguments]);
+        return $this->json($path, 'POST', [$this->browserHeaders[1]], $body);
     }
 
     public function rpc(string $tool, ?array $arguments = null, int $id = 1): array

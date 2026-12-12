@@ -25,8 +25,8 @@ L’interface synchronise les données toutes les trois secondes quand l’ongle
 - **Projets** donne accès aux 365 leçons du parcours électronique, à leurs activités et consignes d’origine. Tu peux créer un projet libre ou consigner plusieurs séances sur la même leçon. Les dates pédagogiques du fichier source ne créent aucun rendez-vous dans ton agenda.
 - **Agenda** affiche les créneaux dans une grille du lundi au dimanche. Clique sur un horaire à venir pour créer un créneau, ou sur un créneau existant pour le modifier ou le supprimer. Pour une récurrence, choisis **Cette occurrence** ou **Cette occurrence et les suivantes**. Les nouveaux créneaux durent 30 minutes par défaut. Les créneaux passés sont consultables en lecture seule.
 - **Assistants** permet de nommer chaque IA, de préciser son rôle et de changer son fournisseur et son modèle. Dans **Réglages**, choisis le modèle à attribuer aux nouveaux assistants et les préférences persistantes.
-- **Salons** regroupe tes conversations avec les assistants. Une mission a son propre salon. Les agents disposent aussi d’un fil interne et peuvent conserver un document détaillé avec ses sources. Le Master reçoit le bilan et une référence. Les documents rattachés à un projet sont consultables depuis sa fiche.
-- **Activité** permet de parcourir tout le journal par pages, de filtrer par type et par assistant et de rechercher un texte. Ouvre un événement pour lire son message complet, notamment en cas d’erreur. Le même écran présente les tokens, la dépense estimée, les réservations et le contexte du Master.
+- **Salons** regroupe tes conversations avec les tuteurs et le Master. Les tuteurs reçoivent l’historique du salon dans la limite de la fenêtre de leur modèle et peuvent remonter plus loin avec `get_room_history`. Chaque salon affiche le pourcentage de contexte restant après réservation de la sortie, estimé avant le premier appel puis actualisé à partir du dernier appel. Les documents de mission rattachés à un projet restent consultables depuis sa fiche.
+- **Activité** affiche l’état des missions déléguées par le Master et permet de parcourir le journal par pages, de filtrer par type et par assistant et de rechercher un texte. Ouvre un événement pour lire son message complet, notamment en cas d’erreur. Le même écran présente les tokens, la dépense estimée, les réservations et le contexte du Master.
 - **Statistiques** compare les réveils automatiques, les messages utilisateur et les missions sur la période choisie, en tokens ou en dollars US. Le camembert montre la part de chaque déclencheur dans la consommation connue. La comparaison par assistant peut être filtrée par déclencheur direct. Les valeurs inconnues sont signalées dans les totaux.
 
 Le bouton **Supprimer** masque le projet, le salon ou l’assistant sélectionné et conserve ses données. La suppression d’un projet ou d’un assistant masque également les salons qui lui sont rattachés. Le Master et son salon Général sont protégés.
@@ -39,43 +39,17 @@ Dans **Activité**, sélectionne le type **Appel IA** et ouvre une ligne pour vo
 
 Un identifiant **Appel IA** correspond à un tour du modèle. Par exemple, quand le Master consulte l’agenda, le premier tour demande l’outil et le suivant reçoit les créneaux et rédige la réponse. **Voir toute l’exécution** retrouve le déclencheur et l’ensemble des tours associés au même message, réveil ou travail délégué. Ouvre un appel d’outil pour consulter son rôle, ses arguments et son résultat ou son erreur. L’événement de fin totalise les tokens et le coût de l’exécution. Il indique quand des compteurs ou des montants manquent.
 
-## Activer un fournisseur
+## Configurer les connexions et les modèles
 
-Copier `.env.example` dans `.env`. Renseigner la clé correspondante et déclarer les modèles autorisés dans `MODEL_CATALOG`, sous forme d’un tableau JSON sur une seule ligne. Chaque entrée utilise les propriétés suivantes.
+1. Ouvre **Réglages → Connexions et modèles → Ajouter une connexion**. Choisis OpenAI, Anthropic ou Mistral, donne un nom à la connexion et saisis sa clé API. Tu peux créer plusieurs connexions pour le même fournisseur et remplacer la clé de chacune depuis **Modifier la connexion**.
+2. Clique sur **Importer les modèles** et sélectionne un modèle. Complète sa fenêtre de contexte, sa limite de sortie et ses tarifs en USD par million de tokens. Coche la compatibilité avec les appels d’outils et active le modèle pour le rendre disponible dans l’atelier.
+3. Configure le modèle du Master dans **Assistants → Master → Configurer**, puis le budget partagé dans **Réglages**. Si tu as configuré un même modèle sur deux connexions, tu peux choisir celle à utiliser.
 
-| Propriété | Valeur |
-|---|---|
-| `provider` | `openai`, `anthropic` ou `mistral` |
-| `model` | Identifiant du modèle accessible avec ta clé |
-| `context` | Taille réelle maximale de la fenêtre du modèle, en tokens |
-| `max_output` | Limite de sortie à envoyer à l’API à chaque appel |
-| `input_usd_per_million` | Tarif d’entrée en USD par million de tokens, sous forme de chaîne décimale |
-| `output_usd_per_million` | Tarif de sortie en USD par million de tokens, dans le même format |
+Le Master peut consulter les modèles actifs avec `list_models` et lancer une mission ponctuelle avec `delegate_task(model_id, prompt, model_reason)`. Il justifie le choix du modèle dans `model_reason`. Le modèle sélectionné reçoit la mission et rend son résultat au Master. **Activité** affiche l’état de la mission et la justification.
 
-### Exemple de fichier `.env` rempli
+Lors d’une mise à jour, le service `migrate` reprend les clés et les modèles de l’ancien `.env` dans des connexions nommées **Connexion historique**. Il conserve les identifiants des modèles déjà utilisés et les réglages enregistrés en base. Après avoir vérifié ces connexions, tu peux retirer les anciennes variables `MODEL_CATALOG`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` et `MISTRAL_API_KEY` du fichier `.env`.
 
-Cet exemple configure l’atelier sur le port 8080, déclare un modèle par fournisseur et renseigne les accès MCP et Telegram. Les clés, les jetons et l’identifiant du chat sont fictifs. Remplace uniquement ceux des services que tu utilises et laisse les autres valeurs d’accès vides.
-
-```dotenv
-APP_PORT=8080
-APP_TIMEZONE=Europe/Paris
-
-OPENAI_API_KEY=sk-proj-EXEMPLE
-ANTHROPIC_API_KEY=sk-ant-EXEMPLE
-MISTRAL_API_KEY=cle-mistral-EXEMPLE
-MODEL_CATALOG='[{"provider":"openai","model":"gpt-5.4-mini","context":400000,"max_output":2048,"input_usd_per_million":"0.75","output_usd_per_million":"4.50"},{"provider":"anthropic","model":"claude-haiku-4-5-20251001","context":200000,"max_output":2048,"input_usd_per_million":"1.00","output_usd_per_million":"5.00"},{"provider":"mistral","model":"mistral-small-2603","context":262144,"max_output":2048,"input_usd_per_million":"0.15","output_usd_per_million":"0.60"}]'
-
-# Facultatif. Permet à un client MCP externe d’utiliser les outils du Master.
-MCP_TOKEN=jeton-prive-EXEMPLE-a-remplacer
-
-# Bot Telegram et conversation privée
-TELEGRAM_BOT_TOKEN=123456789:EXEMPLE-a-remplacer
-TELEGRAM_CHAT_ID=987654321
-```
-
-Dans `MODEL_CATALOG`, garde seulement les modèles que tu veux proposer aux assistants. L’exemple limite chaque réponse à 2 048 tokens. Avant d’activer les appels payants, vérifie les tarifs applicables à ton compte. [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) · [Claude Haiku 4.5](https://platform.claude.com/docs/en/models/haiku-4-5/overview) · [Mistral Small 4](https://docs.mistral.ai/models/mistral-small-4-0-26-03)
-
-Recréer les services avec `docker compose up -d` après toute modification de `.env`. Dans **Assistants → Master → Configurer**, sélectionner le modèle. Dans **Réglages**, fixer le montant et la période du budget partagé. OpenAI et Mistral utilisent l’API Responses et Anthropic utilise Messages. Les clés des fournisseurs sont lues côté serveur. Les outils de l’atelier s’exécutent localement. [OpenAI Responses](https://developers.openai.com/api/docs/guides/function-calling) · [Mistral Responses](https://docs.mistral.ai/inference/conversations/responses) · [Claude Messages](https://platform.claude.com/docs/en/api/messages/create)
+Les limites, la prise en charge des appels d’outils et les tarifs dépendent du modèle et du fournisseur. [OpenAI](https://developers.openai.com/api/docs/models) · [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview) · [Mistral](https://docs.mistral.ai/models)
 
 ## Budget et réveils
 
@@ -101,6 +75,8 @@ Avec les droits du Master, `delete_project`, `delete_room` et `delete_agent` pre
 
 Tu peux aussi générer une clé dans **Assistants → Clé MCP** pour donner au client les droits de l’agent choisi. Régénérer cette clé remplace la précédente pour cet agent. Le serveur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC sur HTTP sans état. Il négocie notamment la révision `2025-11-25`. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
+Un tuteur écrit au Master avec `message_master(room_id, text)` en indiquant l’un de ses salons. Le Master répond avec `message_tutor(room_id, text)`. Les deux retrouvent le fil privé avec `get_tutor_thread(room_id)`, y compris via un client MCP. Les agents chargés d’une mission utilisent `message_agent(mission_id, text)` pour échanger avec le Master pendant leur mission. Le journal d’activité indique le salon lié aux échanges entre tuteurs et Master.
+
 **Telegram**
 
 1. Renseigne `TELEGRAM_BOT_TOKEN` dans ton `.env` et lance `docker compose up -d`.
@@ -113,7 +89,7 @@ Le nom `@…` de ton bot est public. Une fois `TELEGRAM_CHAT_ID` configuré, le 
 
 ## Stockage et vérifications
 
-PostgreSQL stocke les comptes web et les hachages Argon2id dans le volume `atelier-personnel_atelier-users`. La base est accessible au backend sur un réseau Docker interne. Tu peux définir `ATELIER_DB_PASSWORD` dans `.env` avant la première initialisation du volume. Ce paramètre concerne PostgreSQL. Le mot de passe du compte web est choisi dans la commande de création du compte.
+PostgreSQL stocke les comptes web, le catalogue des modèles et les clés API chiffrées dans le volume `atelier-personnel_atelier-users`. Le serveur web et le worker accèdent à la base sur un réseau Docker interne. Tu peux définir `ATELIER_DB_PASSWORD` dans `.env` avant la première initialisation du volume. Ce paramètre concerne PostgreSQL. Le mot de passe du compte web est choisi dans la commande de création du compte.
 
 Les migrations versionnées se trouvent dans `backend/migrations/`. Doctrine Migrations utilise DBAL pour gérer le schéma PostgreSQL. Au démarrage, le service `migrate` applique les versions en attente avant que le service web se lance. Pour afficher l’état des migrations, utilise `docker compose run --rm migrate php vendor/bin/doctrine-migrations status`.
 
@@ -121,7 +97,7 @@ Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les é
 
 Le noyau, les contrôleurs HTTP et les commandes Symfony sont dans `backend/src/Infrastructure/Symfony/`. Le conteneur assemble les services et relie les ports à leurs adaptateurs dans `backend/config/services.php`. Les couches `Application` et `Port` restent indépendantes de Symfony. Docker Compose utilise le mode `dev` par défaut. Définis `APP_ENV=prod` dans le fichier `.env` pour activer le mode production.
 
-Symfony dispose d’un secret généré localement dans le volume de données lorsqu’il en a besoin. Pour utiliser un secret géré séparément, définis `APP_SECRET` dans `.env`.
+Le secret d’application sert aussi à chiffrer les clés des fournisseurs. Conserve le secret généré dans le volume de données ou la valeur de `APP_SECRET` avec la sauvegarde, selon ta configuration.
 
 ```sh
 docker compose run --rm backend php bin/console atelier:verify

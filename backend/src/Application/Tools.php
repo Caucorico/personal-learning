@@ -16,6 +16,7 @@ final class Tools
         'get_usage'=>['Consulter les tokens, dépenses, réservations et budget restant.',[],[]],
         'get_schedule'=>['Lire les occurrences des deux prochaines semaines avec leur début, leur durée en minutes, leur fin et, dans project, l’identifiant du projet associé si renseigné.',[],[]],
         'list_rooms'=>['Lire les salons disponibles.',[],[]],
+        'get_room_history'=>['Lire une page de l’historique d’un salon qui t’est attribué. Fournir dans before un identifiant de message pour remonter plus loin. La réponse indique le prochain curseur next_before.', ['room_id'],['before']],
         'get_project'=>['Lire un projet, ses notes, ses leçons et ses dernières séances.',['project'],[]],
         'get_lesson'=>['Lire le contenu et les consignes spécifiques de la leçon.',['project','lesson'],[]],
         'get_progress'=>['Lire les états des leçons et le dernier bilan du projet.',['project'],[]],
@@ -24,6 +25,9 @@ final class Tools
         'read_work'=>['Consulter un document de mission à partir de sa référence.',['reference'],[]],
         'post_to_room'=>['Publier le texte choisi dans le salon. Une proposition de créneau peut référencer slot_id et occurrence (date start de get_schedule).',['room_id','text'],['slot_id','occurrence']],
         'message_agent'=>['Transmettre un message interne à l’autre participant de la mission.',['mission_id','text'],[]],
+        'message_master'=>['Écrire au Master dans le fil privé d’un salon qui t’est attribué. Fournir l’identifiant du salon et le texte du message.',['room_id','text'],[]],
+        'message_tutor'=>['Écrire au tuteur dans le fil privé associé à son salon. Pour répondre, utiliser le room_id de tutor_thread.',['room_id','text'],[]],
+        'get_tutor_thread'=>['Lire une page du fil privé entre le tuteur et le Master pour ce salon. Utiliser next_before dans before pour lire les messages précédents.',['room_id'],['before']],
         'submit_result'=>['Remettre au Master le bilan et les références de sa mission.',['mission_id','summary'],['references']],
         'record_session'=>['Inscrire le travail réalisé, les difficultés et les pistes suivantes.',['project','summary'],['lesson','status']],
         'create_agent'=>['Créer un assistant nommé avec le modèle par défaut.',['name','role'],[]],
@@ -31,7 +35,8 @@ final class Tools
         'list_deleted_agents'=>['Lister les assistants supprimés avec leur identifiant, leur nom et la date de suppression.',[],[]],
         'delete_room'=>['Supprimer un salon. Conserve la conversation et renvoie la date de suppression. Le salon Général est protégé.',['id'],[]],
         'list_deleted_rooms'=>['Lister les salons supprimés avec leur identifiant, leur nom et la date de suppression.',[],[]],
-        'delegate_task'=>['Ouvrir une mission et son salon pour un assistant existant.',['agent_id','prompt'],['project','context_refs']],
+        'list_models'=>['Lister les modèles actifs pour les tâches déléguées, avec leurs identifiants, connexions, limites et tarifs en USD par million de tokens.',[],[]],
+        'delegate_task'=>['Confier un travail ponctuel avec un résultat attendu. Choisir model_id dans list_models et expliquer dans model_reason pourquoi ce modèle convient à la tâche. Le résultat revient dans une mission interne.', ['model_id','prompt','model_reason'],['project','context_refs']],
         'set_preference'=>['Mémoriser une préférence durable exprimée par l’utilisateur.',['key','value'],[]],
         'save_project'=>['Créer ou actualiser un projet. Fournir son id pour le modifier.',['title','goal'],['id','notes']],
         'delete_project'=>['Supprimer un projet et les salons qui lui sont rattachés. Conserve les données et renvoie la date de suppression.',['id'],[]],
@@ -44,10 +49,11 @@ final class Tools
         'send_message'=>['Mettre le texte choisi en file pour Telegram. Le worker confirme ensuite l’envoi dans Activité. Une proposition de créneau peut référencer slot_id et occurrence.',['text'],['slot_id','occurrence']],
     ];
     private const MASTER_ONLY = ['create_agent','delete_agent','delete_room','delete_project','list_deleted_agents',
-        'list_deleted_rooms','list_deleted_projects','delegate_task','set_preference','save_project','save_lesson',
-        'set_slot','postpone_slot','edit_slot','delete_slot','send_message'];
+        'list_deleted_rooms','list_deleted_projects','list_models','delegate_task','set_preference','save_project','save_lesson',
+        'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor'];
+    private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session'];
 
-    public function __construct(private Program $program, private bool $telegramEnabled) {}
+    public function __construct(private Program $program, private bool $telegramEnabled, private ?Catalog $catalog = null) {}
 
     public static function description(string $name): ?string
     {
@@ -81,6 +87,10 @@ final class Tools
                 if ($job !== null && !Workspace::jobIsActive($s,$job)) {
                     throw new DomainException('Exécution annulée après une suppression.');
                 }
+                if (!empty($s['agents'][$agent]['mission_agent']) && is_array($arguments)
+                    && isset($arguments['mission_id']) && $arguments['mission_id'] !== ($job['mission'] ?? null)) {
+                    throw new DomainException('Cet outil doit utiliser l’identifiant de la mission en cours.');
+                }
                 $value = $this->run($s,$agent,$name,$arguments);
                 $record($s,$value);
                 return $value;
@@ -93,18 +103,30 @@ final class Tools
         }
     }
 
-    public function definitions(string $agent): array
+    private function allows(string $agent, bool $missionAgent, string $name): bool
+    {
+        return isset(self::DEFINITIONS[$name])
+            && ($agent === 'master' || !in_array($name,self::MASTER_ONLY,true))
+            && ($name !== 'send_message' || $this->telegramEnabled)
+            && ($name !== 'message_agent' || $agent === 'master' || $missionAgent)
+            && ($name !== 'message_master' || $agent !== 'master')
+            && (!$missionAgent || !in_array($name,self::UNAVAILABLE_IN_MISSIONS,true));
+    }
+
+    public function definitions(string $agent, bool $missionAgent = false): array
     {
         $tools = [];
         foreach (self::DEFINITIONS as $name=>[$description,$required,$optional]) {
-            if (($agent !== 'master' && in_array($name,self::MASTER_ONLY,true)) || ($name === 'send_message' && !$this->telegramEnabled)) {
+            if (!$this->allows($agent,$missionAgent,$name)) {
                 continue;
             }
             $properties = [];
             foreach (array_merge($required,$optional) as $key) {
-                $properties[$key] = $key === 'duration_minutes'
-                    ? ['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.']
-                    : ['type'=>'string'];
+                $properties[$key] = match ($key) {
+                    'duration_minutes'=>['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.'],
+                    'model_reason'=>['type'=>'string','description'=>'Justification brève destinée à l’utilisateur. Relier le choix aux besoins de la tâche, par exemple la capacité du modèle, sa fenêtre de contexte ou son coût.'],
+                    default=>['type'=>'string'],
+                };
             }
             $tools[$name] = compact('name','description') + ['inputSchema'=>[
                 'type'=>'object','properties'=>(object)$properties,'required'=>$required,'additionalProperties'=>false,
@@ -115,11 +137,14 @@ final class Tools
 
     public function run(array &$s, string $agent, string $name, array $a): mixed
     {
-        Workspace::activeItem($s['agents'],$agent);
-        if (!isset($this->definitions($agent)[$name])) {
+        $actor = Workspace::activeItem($s['agents'],$agent);
+        if (!$this->allows($agent,!empty($actor['mission_agent']),$name)) {
             throw new DomainException('Outil indisponible.');
         }
         [, $required, $optional] = self::DEFINITIONS[$name];
+        if ($name === 'delegate_task' && array_key_exists('agent_id', $a) && !array_key_exists('model_id', $a)) {
+            $required = ['agent_id','prompt'];
+        }
         if (array_diff($required,array_keys($a)) || array_diff(array_keys($a),array_merge($required,$optional))) {
             throw new DomainException('Arguments manquants ou inconnus.');
         }
@@ -136,7 +161,7 @@ final class Tools
         switch ($name) {
             case 'get_context':
                 return ['profile'=>$s['profile'],'projects'=>array_map(static fn($p)=>$p['title'],Workspace::active($s['projects'])),
-                    'agents'=>Workspace::active($s['agents'])];
+                    'agents'=>Workspace::assistants($s)];
             case 'get_usage':
                 $usage = Budget::summary($s,$agent);
                 if ($agent !== 'master') {
@@ -147,6 +172,27 @@ final class Tools
                 return Agenda::withProposals($s);
             case 'list_rooms':
                 return Workspace::active($s['rooms']);
+            case 'get_room_history':
+                $room = Workspace::activeItem($s['rooms'], $a['room_id']);
+                if ($room['agent'] !== $agent) {
+                    throw new DomainException('Ce salon appartient à un autre assistant.');
+                }
+                return $this->messagePage(Workspace::roomMessages($s, $a['room_id']), $a['before'] ?? null);
+            case 'get_tutor_thread':
+                $this->tutorForRoom($s,$agent,$a['room_id']);
+                return $this->messagePage($s['tutor_threads'][$a['room_id']] ?? [], $a['before'] ?? null);
+            case 'message_master':
+            case 'message_tutor':
+                $room = $a['room_id'];
+                $tutor = $this->tutorForRoom($s,$agent,$room);
+                $message = Workspace::id();
+                $s['tutor_threads'][$room][$message] = ['author'=>$agent,'text'=>$a['text'],'at'=>date(DATE_ATOM)];
+                $recipient = $name === 'message_master' ? 'master' : $tutor;
+                $job = Workspace::queue($s,$recipient,$name,$a['text']);
+                $s['jobs'][$job]['tutor_room'] = $room;
+                Workspace::event($s,'échange privé',$name === 'message_master' ? 'Message privé au Master' : 'Message privé au tuteur',
+                    $agent,null,['room_id'=>$room,'job'=>$job]);
+                return ['room_id'=>$room,'message_id'=>$message];
             case 'list_deleted_agents':
                 return Workspace::deleted($s['agents']);
             case 'list_deleted_rooms':
@@ -219,13 +265,29 @@ final class Tools
                 $s['sessions'][$id] = $a + ['agent'=>$agent,'at'=>date(DATE_ATOM)];
                 Workspace::event($s,'séance','Bilan de séance enregistré',$agent);
                 return ['session'=>$id];
+            case 'list_models':
+                return (object) array_map(static fn(array $model): array =>
+                    array_intersect_key($model, array_flip(['name','provider','connection_name','context','output'])) + [
+                        'input_usd_per_million'=>$model['input_rate']/1000000,
+                        'output_usd_per_million'=>$model['output_rate']/1000000,
+                    ], $this->catalog?->delegationModels() ?? []);
             case 'delegate_task':
+                $id = Workspace::id();
+                if (isset($a['model_id'])) {
+                    $modelId = $a['model_id'];
+                    $config = $this->catalog?->delegationModels()[$modelId] ?? throw new DomainException('Modèle de délégation indisponible.');
+                    $target = Workspace::missionAgent($s, $modelId, $config['name']);
+                    $s['missions'][$id] = ['agent'=>$target,'model'=>$modelId,'model_reason'=>$a['model_reason'],'prompt'=>$a['prompt'],'refs'=>$a['context_refs'] ?? '',
+                        'project'=>$a['project'] ?? null,'room'=>null,'status'=>'open','thread'=>[]];
+                    Workspace::queue($s,$target,'mission',$a['prompt'],null,$id);
+                    Workspace::event($s,'mission','Mission confiée à '.$config['name'],$agent,$id,['model_reason'=>$a['model_reason']]);
+                    return ['mission_id'=>$id,'model_id'=>$modelId];
+                }
                 $target = $a['agent_id'];
-                $assistant = Workspace::activeItem($s['agents'],$target);
+                $assistant = Workspace::item(Workspace::assistants($s),$target);
                 if ($target === 'master') {
                     throw new DomainException('Choisir un assistant secondaire.');
                 }
-                $id = Workspace::id();
                 $room = 'mission-'.$id;
                 $s['missions'][$id] = ['agent'=>$target,'prompt'=>$a['prompt'],'refs'=>$a['context_refs'] ?? '',
                     'project'=>$a['project'] ?? null,'room'=>$room,'status'=>'open','thread'=>[]];
@@ -272,6 +334,42 @@ final class Tools
                 return ['slot'=>Agenda::delete($s,$a)];
         }
         throw new DomainException('Outil inconnu.');
+    }
+
+    private function tutorForRoom(array $s, string $agent, string $roomId): string
+    {
+        $room = Workspace::activeItem($s['rooms'],$roomId);
+        $tutor = $room['agent'];
+        $assistant = Workspace::activeItem($s['agents'],$tutor);
+        if ($tutor === 'master' || !empty($assistant['mission_agent'])) {
+            throw new DomainException('Choisis un salon attribué à un tuteur.');
+        }
+        if ($agent !== 'master' && $agent !== $tutor) {
+            throw new DomainException('Ce salon appartient à un autre assistant.');
+        }
+        return $tutor;
+    }
+
+    private function messagePage(array $messages, ?string $before): array
+    {
+        if ($before !== null) {
+            $index = array_search($before, array_map('strval', array_keys($messages)), true);
+            if ($index === false) {
+                throw new DomainException('Message de référence introuvable dans cet historique.');
+            }
+            $messages = array_slice($messages, 0, $index, true);
+        }
+        $page = [];
+        $bytes = 0;
+        foreach (array_reverse(array_slice($messages, -20, null, true), true) as $id=>$message) {
+            $bytes += strlen(Engine::json($message));
+            if ($page !== [] && $bytes > 12000) {
+                break;
+            }
+            $page[] = ['id'=>(string) $id] + $message;
+        }
+        return ['messages'=>array_reverse($page),
+            'next_before'=>count($page) < count($messages) ? end($page)['id'] : null];
     }
 
     private function publish(array &$s, string $agent, array $args, ?string $room): array

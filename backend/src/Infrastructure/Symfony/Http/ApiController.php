@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure\Symfony\Http;
 
-use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Workspace};
+use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, Workspace};
 use Atelier\Port\{Program, StateStore};
 use DomainException;
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
@@ -14,12 +14,18 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/api', name: 'atelier_api_', methods: ['GET'])]
 final class ApiController
 {
-    public function __construct(private StateStore $store, private ConsoleView $view, private Program $program) {}
+    public function __construct(private StateStore $store, private ConsoleView $view, private Program $program, private Engine $engine) {}
 
     #[Route('/state', name: 'state')]
     public function state(Request $request): JsonResponse
     {
         return new JsonResponse($this->view->snapshot($this->store->read(), $request->query->get('events') === 'preview' ? 4 : 200));
+    }
+
+    #[Route('/rooms/{room}/context', name: 'room_context')]
+    public function roomContext(string $room): JsonResponse
+    {
+        return new JsonResponse(['context'=>$this->engine->roomContext($this->store->read(), $room)]);
     }
 
     #[Route('/agenda', name: 'agenda')]

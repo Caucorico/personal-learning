@@ -14,8 +14,8 @@ final class Workspace
             'agents'=>['master'=>['name'=>'Master','role'=>'Coordonner les projets de l’utilisateur.','model'=>'local']],
             'rooms'=>['general'=>['name'=>'Général','agent'=>'master','project'=>null]],
             'projects'=>['electronique'=>['title'=>'Électronique · Advent of Code','goal'=>'Construire un circuit dédié à Advent of Code.','curriculum'=>'source','notes'=>'']],
-            'sessions'=>[], 'messages'=>[], 'missions'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
-            'contexts'=>[], 'lastWake'=>null, 'telegramOffset'=>0, 'outbox'=>[],
+            'sessions'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
+            'contexts'=>[], 'room_contexts'=>[], 'lastWake'=>null, 'telegramOffset'=>0, 'outbox'=>[],
         ];
     }
 
@@ -79,6 +79,12 @@ final class Workspace
         return $id;
     }
 
+    public static function roomMessages(array $s, string $room): array
+    {
+        return array_filter($s['messages'], static fn(array $message): bool =>
+            $message['channel'] === 'web' && $message['room'] === $room);
+    }
+
     public static function restoreMessageChannels(array &$s): void
     {
         $last = array_key_last($s['messages']);
@@ -125,6 +131,19 @@ final class Workspace
         $id = self::id();
         $s['agents'][$id] = ['name'=>self::text($name,80),'role'=>self::text($role,2000),'model'=>$s['settings']['default']];
         self::event($s, 'agent', 'Assistant créé · '.$name, $id);
+        return $id;
+    }
+
+    public static function assistants(array $s): array
+    {
+        return array_filter(self::active($s['agents']), static fn(array $agent): bool => empty($agent['mission_agent']));
+    }
+
+    public static function missionAgent(array &$s, string $model, string $name): string
+    {
+        $id = 'mission-agent-'.substr(hash('sha256', $model), 0, 24);
+        $s['agents'][$id] ??= ['name'=>$name,'model'=>$model,'mission_agent'=>true,
+            'role'=>'Exécute le travail ponctuel confié par le Master et transmets-lui le résultat.'];
         return $id;
     }
 
@@ -177,6 +196,9 @@ final class Workspace
         if ($kind === 'agents' && $id === 'master') {
             throw new DomainException('Le Master est l’assistant système de l’atelier.');
         }
+        if ($kind === 'agents' && !empty($s['agents'][$id]['mission_agent'])) {
+            throw new DomainException('Cet agent est réservé au système de l’atelier.');
+        }
         if ($kind === 'rooms' && $id === 'general') {
             throw new DomainException('Le salon Général est réservé au Master.');
         }
@@ -216,15 +238,19 @@ final class Workspace
 
     public static function activeMissions(array $s): array
     {
-        return array_filter($s['missions'],static fn($mission)=>!isset($s['rooms'][$mission['room']]['deleted_at']));
+        return array_filter($s['missions'], static fn($mission) =>
+            !isset($s['rooms'][$mission['room'] ?? '']['deleted_at'])
+            && !isset($s['projects'][$mission['project'] ?? '']['deleted_at']));
     }
 
     public static function jobIsActive(array $s, array $job): bool
     {
-        $missionRoom = $s['missions'][$job['mission'] ?? '']['room'] ?? '';
+        $mission = $s['missions'][$job['mission'] ?? ''] ?? [];
         return !isset($s['agents'][$job['agent']]['deleted_at'])
             && !isset($s['rooms'][$job['room'] ?? '']['deleted_at'])
-            && !isset($s['rooms'][$missionRoom]['deleted_at']);
+            && !isset($s['rooms'][$job['tutor_room'] ?? '']['deleted_at'])
+            && !isset($s['rooms'][$mission['room'] ?? '']['deleted_at'])
+            && !isset($s['projects'][$mission['project'] ?? '']['deleted_at']);
     }
 
     public static function projectRows(array $s, string $kind): array

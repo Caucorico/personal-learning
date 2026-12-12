@@ -10,7 +10,9 @@ const triggerLabel = trigger => ({
     user: 'Message utilisateur',
     mission: 'Mission',
     submit_result: 'Remise de bilan',
-    message_agent: 'Échange interne'
+    message_agent: 'Échange de mission',
+    message_master: 'Message privé au Master',
+    message_tutor: 'Message privé au tuteur'
 }[trigger] || trigger);
 
 function EventRow({ event, state, onToggle }) {
@@ -19,6 +21,8 @@ function EventRow({ event, state, onToggle }) {
     const fields = [
         ['Date', date(state, event.at, { dateStyle: 'full', timeStyle: 'long' })],
         ['Assistant', agentName(state, event.agent)], ['Mission', event.mission],
+        ['Justification du choix', details.model_reason],
+        ['Salon', details.room_id && (state.rooms[details.room_id]?.name || details.room_id)],
         ['Exécution', details.job], ['Déclencheur', triggerLabel(details.trigger)],
         ['Canal', details.channel], ['Source', details.source], ['Modèle', details.model], ['Outil', details.tool],
         ['Rôle de l’outil', details.description], ['Appel IA', details.model_call], ['Tour', details.round],

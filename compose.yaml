@@ -15,10 +15,6 @@ x-app: &app
     APP_ENV: ${APP_ENV:-dev}
     APP_SECRET: ${APP_SECRET:-}
     APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Paris}
-    MODEL_CATALOG: ${MODEL_CATALOG:-[]}
-    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
     MCP_TOKEN: ${MCP_TOKEN:-}
     TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
@@ -47,12 +43,20 @@ services:
     command: ["php", "-S", "0.0.0.0:8080", "-t", "public", "public/index.php"]
   migrate:
     <<: *app-image
-    environment: *db-env
+    environment:
+      <<: [*app-env, *db-env]
+      ATELIER_DB_DSN: 'pgsql:'
+      MODEL_CATALOG: ${MODEL_CATALOG:-[]}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+    volumes:
+      - atelier-data:/var/lib/atelier
     depends_on:
       db:
         condition: service_healthy
     networks: [auth-db]
-    command: ["php", "vendor/bin/doctrine-migrations", "migrate", "--no-interaction"]
+    command: ["sh", "-ec", "php vendor/bin/doctrine-migrations migrate --no-interaction && php bin/console atelier:models:import-environment --no-interaction"]
   db:
     image: postgres:17
     environment:
@@ -69,6 +73,13 @@ services:
       retries: 20
   worker:
     <<: *app
+    environment:
+      <<: [*app-env, *db-env]
+      ATELIER_DB_DSN: 'pgsql:'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, auth-db]
     command: ["php", "bin/console", "atelier:work"]
   cron:
     <<: *app

@@ -29,12 +29,14 @@ final class McpController
             return new Response('',403);
         }
         $agent = 'master';
+        $missionAgent = false;
         if (!$this->ownerToken || !hash_equals($this->ownerToken,$token)) {
             $state = $this->store->read();
             $agent = array_search(hash('sha256',$token),$state['agent_tokens'] ?? [],true);
             if ($agent === false || !isset(Workspace::active($state['agents'])[$agent])) {
                 return new Response('',403);
             }
+            $missionAgent = !empty($state['agents'][$agent]['mission_agent']);
         }
         if (!$request->isMethod('POST')) {
             return new Response('',405,['Allow'=>'POST']);
@@ -64,8 +66,8 @@ final class McpController
                 'initialize'=>['protocolVersion'=>in_array($params['protocolVersion'] ?? '',self::VERSIONS,true) ? $params['protocolVersion'] : self::VERSIONS[0],
                     'capabilities'=>['tools'=>(object)[]],'serverInfo'=>['name'=>'atelier-personnel','version'=>'0.1.0']],
                 'ping'=>(object)[],
-                'tools/list'=>['tools'=>array_values($this->tools->definitions($agent))],
-                'tools/call'=>$this->call($agent,$params,$id),
+                'tools/list'=>['tools'=>array_values($this->tools->definitions($agent,$missionAgent))],
+                'tools/call'=>$this->call($agent,$missionAgent,$params,$id),
                 default=>null,
             };
             if ($result === null) {
@@ -77,13 +79,13 @@ final class McpController
         }
     }
 
-    private function call(string $agent, array $params, mixed $requestId): array
+    private function call(string $agent, bool $missionAgent, array $params, mixed $requestId): array
     {
         $name = $params['name'] ?? '';
         if (!is_string($name)) {
             throw new \DomainException('Outil inconnu.');
         }
-        $allowed = isset($this->tools->definitions($agent)[$name]);
+        $allowed = isset($this->tools->definitions($agent,$missionAgent)[$name]);
         try {
             $result = $this->tools->invoke($this->store,$agent,$name,$params['arguments'] ?? [],'MCP',
                 ['call_id'=>is_scalar($requestId) ? $requestId : null],refusal:$allowed ? null : 'Outil inconnu.');

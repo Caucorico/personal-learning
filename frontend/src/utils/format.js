@@ -6,8 +6,10 @@ const currency = new Intl.NumberFormat('fr-FR', {
 });
 
 export const usd = microdollars => currency.format(microdollars / 1000000);
-export const agentName = (state, id) => state.agents[id]?.name || id;
-export const modelName = (state, id) => state.models[id]?.name || id;
+export const agentName = (state, id) => state.agents[id]?.name || state.mission_agents?.[id] || id;
+export const modelName = (state, id) => state.models[id]
+    ? [state.models[id].name, state.models[id].connection_name].filter(Boolean).join(' · ')
+    : id;
 export const date = (state, value, options = {}) =>
     new Intl.DateTimeFormat('fr-FR', { timeZone: state.timezone, ...options }).format(new Date(value));
 

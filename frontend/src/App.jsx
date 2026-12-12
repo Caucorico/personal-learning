@@ -36,7 +36,7 @@ function subscribeToHash(callback) {
 const getHash = () => window.location.hash;
 const snapshotFingerprint = state => JSON.stringify({ ...state, now: state.now.slice(0, 10) });
 
-function Page({ page, id, lesson, search, state, openForm, composer, period, setPeriod }) {
+function Page({ page, id, lesson, search, state, openForm, composer, period, setPeriod, refresh }) {
     switch (page) {
     case 'work': return Object.hasOwn(state.documents, id) ? <Work id={id} /> : <Empty>Document indisponible.</Empty>;
     case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm} />;
@@ -46,7 +46,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     case 'agents': return <Agents state={state} openForm={openForm} />;
     case 'activity': return <Activity state={state} search={search} openForm={openForm} period={period} setPeriod={setPeriod} />;
     case 'statistics': return <Statistics state={state} period={period} setPeriod={setPeriod} />;
-    case 'settings': return <Settings state={state} openForm={openForm} />;
+    case 'settings': return <Settings state={state} openForm={openForm} refresh={refresh} />;
     default: return <Home state={state} composer={composer} />;
     }
 }
@@ -129,7 +129,7 @@ export function App({ username }) {
                 <div id="content" aria-busy={!state && !error}>
                     {(error || !state) && <Pending error={error}>Ouverture de l’atelier…</Pending>}
                     {state && <Page page={page} id={id} lesson={lesson} search={search} state={state} openForm={openForm}
-                        composer={{ drafts: drafts.current, sendMessage, notify }} period={period} setPeriod={setPeriod} />}
+                        composer={{ drafts: drafts.current, sendMessage, notify }} period={period} setPeriod={setPeriod} refresh={refresh} />}
                 </div>
             </main>
         </div>

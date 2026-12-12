@@ -6,7 +6,7 @@ namespace Atelier\Application;
 final class Decisions
 {
     private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress',
-        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents'];
+        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread'];
 
     private const LABELS = [
         'get_context'=>'Consulter le contexte', 'get_usage'=>'Consulter le budget',
@@ -16,7 +16,9 @@ final class Decisions
         'read_work'=>'Lire un document', 'save_work'=>'Enregistrer un document',
         'post_to_room'=>'Envoyer un message dans un salon', 'send_message'=>'Envoyer un message sur Telegram',
         'reply_room'=>'Répondre dans un salon', 'reply_telegram'=>'Répondre sur Telegram',
-        'message_agent'=>'Envoyer un message interne', 'submit_result'=>'Remettre un bilan',
+        'message_agent'=>'Écrire dans le fil de la mission', 'submit_result'=>'Remettre un bilan',
+        'message_master'=>'Écrire au Master en privé', 'message_tutor'=>'Écrire au tuteur en privé',
+        'get_tutor_thread'=>'Lire le fil privé du tuteur',
         'record_session'=>'Enregistrer une séance', 'create_agent'=>'Créer un assistant', 'delete_agent'=>'Supprimer un assistant',
         'delete_room'=>'Supprimer un salon', 'delete_project'=>'Supprimer un projet',
         'list_deleted_agents'=>'Lister les assistants supprimés', 'list_deleted_rooms'=>'Lister les salons supprimés',

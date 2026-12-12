@@ -35,12 +35,22 @@ function agendaArguments({ duration_minutes, ...values }) {
 }
 
 function ModelFields({ models, current }) {
-    const config = models[current] || models.local;
+    const available = Object.entries(models).filter(([, model]) => model.enabled && model.supports_tools);
+    const unavailable = current && !available.some(([id]) => id === current);
+    if (unavailable) {
+        const existing = models[current];
+        available.push([current, {
+            provider: existing?.provider || 'indisponible',
+            name: (existing?.name || current) + ' (indisponible)',
+            connection_name: existing?.connection_name
+        }]);
+    }
+    const config = available.find(([id]) => id === current)?.[1] || models.local;
     const [provider, setProvider] = useState(config.provider);
-    const providers = Object.fromEntries(Object.values(models).map(model =>
+    const providers = Object.fromEntries(available.map(([, model]) =>
         [model.provider, model.provider === 'local' ? 'Local' : model.provider]));
-    const options = Object.fromEntries(Object.entries(models)
-        .filter(([, model]) => model.provider === provider).map(([id, model]) => [id, model.name]));
+    const options = Object.fromEntries(available.filter(([, model]) => model.provider === provider)
+        .map(([id, model]) => [id, [model.name, model.connection_name].filter(Boolean).join(' · ')]));
     return <>
         <SelectField name="provider" label="Fournisseur" options={providers} value={provider}
             onChange={event => setProvider(event.target.value)} />

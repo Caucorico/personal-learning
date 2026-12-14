@@ -2,10 +2,11 @@
   "name": "atelier-frontend",
   "private": true,
   "scripts": {
-    "build": "esbuild src/main.jsx --bundle --jsx=automatic --minify --charset=utf8 --outfile=dist/app.js"
+    "build": "esbuild app=src/main.jsx mermaid-renderer=src/mermaid-renderer.js mermaid-viewer=src/mermaid-viewer.js --bundle --jsx=automatic --minify --charset=utf8 --outdir=dist"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.1.5",
+    "mermaid": "^12.4.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

@@ -13,25 +13,33 @@ const deliveries = {
 
 export function MessageFlow({ state, messages, empty }) {
     const flow = useRef(null);
+    const content = useRef(null);
     const following = useRef(true);
 
     useLayoutEffect(() => {
-        if (following.current) flow.current.scrollTop = flow.current.scrollHeight;
-    }, [messages]);
+        const viewport = flow.current;
+        const observer = new ResizeObserver(() => {
+            if (following.current) viewport.scrollTop = viewport.scrollHeight;
+        });
+        observer.observe(content.current);
+        return () => observer.disconnect();
+    }, []);
 
     return <div className="flow" ref={flow} onScroll={event => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         following.current = scrollHeight - scrollTop - clientHeight < 24;
     }}>
-        {messages.length ? messages.map((message, index) => {
-            const mine = message.author === 'user';
-            const author = mine ? 'Moi' : agentName(state, message.author);
-            const time = date(state, message.at, { dateStyle: 'short', timeStyle: 'short' });
-            const delivery = message.delivery?.map(status => deliveries[status] || status).join(' / ');
-            return <article className={mine ? 'bubble mine' : 'bubble'} key={index}>
-                <small>{[author, time, delivery].filter(Boolean).join(' · ')}</small>
-                <MessageMarkdown text={message.text} />
-            </article>;
-        }) : <Empty>{empty}</Empty>}
+        <div ref={content}>
+            {messages.length ? messages.map((message, index) => {
+                const mine = message.author === 'user';
+                const author = mine ? 'Moi' : agentName(state, message.author);
+                const time = date(state, message.at, { dateStyle: 'short', timeStyle: 'short' });
+                const delivery = message.delivery?.map(status => deliveries[status] || status).join(' / ');
+                return <article className={mine ? 'bubble mine' : 'bubble'} key={index}>
+                    <small>{[author, time, delivery].filter(Boolean).join(' · ')}</small>
+                    <MessageMarkdown text={message.text} />
+                </article>;
+            }) : <Empty>{empty}</Empty>}
+        </div>
     </div>;
 }

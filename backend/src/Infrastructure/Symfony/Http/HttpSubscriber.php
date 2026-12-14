@@ -44,8 +44,12 @@ final class HttpSubscriber implements EventSubscriberInterface
             $allowedHosts[] = $this->webHost;
         }
         $origin = $request->headers->get('Origin');
+        // The isolated Mermaid documents use an opaque origin to read their scripts.
+        $mermaidScript = $origin === 'null'
+            && in_array($request->getPathInfo(), ['/mermaid-renderer.js', '/mermaid-viewer.js'], true)
+            && in_array($request->getMethod(), ['GET', 'HEAD'], true);
         if (!in_array($request->getHost(), $allowedHosts, true)
-            || ($origin !== null && $origin !== $request->getSchemeAndHttpHost())) {
+            || ($origin !== null && $origin !== $request->getSchemeAndHttpHost() && !$mermaidScript)) {
             $event->setResponse(new Response('Origine refusée.', 403));
         }
     }
@@ -78,6 +82,11 @@ final class HttpSubscriber implements EventSubscriberInterface
         $headers = $event->getResponse()->headers;
         $headers->set('Cache-Control', 'no-store');
         $headers->set('X-Content-Type-Options', 'nosniff');
-        $headers->set('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+        $policy = "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+        $headers->set('Content-Security-Policy', match ($route) {
+            'atelier_home' => $policy."; img-src 'self' data:",
+            'atelier_mermaid_renderer', 'atelier_mermaid_viewer' => "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'self'; base-uri 'none'; sandbox allow-scripts",
+            default => $policy,
+        });
     }
 }

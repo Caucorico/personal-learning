@@ -1,9 +1,18 @@
-import { memo, useId } from 'react';
+import { isValidElement, memo, useId } from 'react';
 import Markdown from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { MermaidDiagram } from './MermaidDiagram';
 
 const remarkPlugins = [remarkGfm, remarkBreaks];
+
+function CodeBlock({ node, children, ...props }) {
+    if (isValidElement(children) && /^language-mermaid$/i.test(children.props.className)) {
+        const source = children.props.children ?? '';
+        return <MermaidDiagram key={source} source={source}>{children}</MermaidDiagram>;
+    }
+    return <pre {...props}>{children}</pre>;
+}
 
 function followFootnote(event) {
     const fragment = event.currentTarget.getAttribute('href');
@@ -25,6 +34,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({ text }) {
                 footnoteBackLabel: 'Revenir à la référence'
             }}
             components={{
+                pre: CodeBlock,
                 table: ({ node, ...props }) => <div className="tablewrap"><table {...props} /></div>,
                 h2: ({ node, id, ...props }) =>
                     <h2 {...props} id={id === 'footnote-label' ? footnoteLabelId : id} />,

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Diagramme Mermaid</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    html { font-size: 15px; }
+    body { display: grid; grid-template-rows: minmax(0, 1fr) auto; color: #172e28; font: 15px/1.4 system-ui, sans-serif; }
+    #diagram { overflow: auto; }
+    #diagram:focus-visible { outline: 2px solid #20493d; outline-offset: -2px; }
+    #diagram > svg { display: block; }
+    #zoom { height: 2rem; align-items: center; display: flex; gap: .25rem; }
+    #zoom[hidden] { display: none; }
+    button { border: 1px solid #c5cdc1; border-radius: 4px; background: #fffefa; color: inherit; font: inherit; padding: 0 .45rem; }
+    button:enabled { cursor: pointer; }
+    button:disabled { opacity: .5; }
+    #reset { min-width: 4rem; }
+  </style>
+  <script defer src="/mermaid-viewer.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="diagram" tabindex="0" role="region" aria-label="Diagramme"></div>
+  <div id="zoom" role="group" aria-label="Zoom du diagramme" hidden>
+    <button id="decrease" type="button" aria-label="Réduire le zoom">−</button>
+    <button id="reset" type="button" aria-label="Réinitialiser le zoom">100 %</button>
+    <button id="increase" type="button" aria-label="Agrandir le diagramme">+</button>
+  </div>
+</body>
+</html>

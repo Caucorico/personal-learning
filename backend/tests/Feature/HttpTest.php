@@ -30,6 +30,29 @@ it('sert la page française, la session et le bundle React', function () {
     expect(implode("\n", $stylesheet['headers']))->toContain('text/css');
 });
 
+it('sert le moteur et l’affichage Mermaid dans des documents isolés', function () {
+    $page = $this->http->request('/');
+    expect(implode("\n", $page['headers']))->toContain("style-src 'self'", "frame-ancestors 'none'");
+
+    foreach (['/mermaid-renderer', '/mermaid-viewer'] as $path) {
+        $document = $this->http->request($path);
+        $asset = $path.'.js';
+        $script = $this->http->request($asset, headers: ['Origin: null']);
+
+        expect($document['status'])->toBe(200);
+        expect($document['body'])->toContain('src="'.$asset.'"', 'crossorigin="anonymous"');
+        expect(implode("\n", $document['headers']))->toContain("frame-ancestors 'self'", 'sandbox allow-scripts');
+        expect($script['status'])->toBe(200);
+        expect(strtolower(implode("\n", $script['headers'])))->toContain(
+            'application/javascript', 'access-control-allow-origin: *', 'x-content-type-options: nosniff',
+        );
+        expect($this->http->request($asset, 'POST', ['Origin: null'])['status'])->toBe(403);
+        expect($this->http->request($asset, headers: ['Origin: null', 'Host: example.invalid'])['status'])->toBe(403);
+    }
+
+    expect($this->http->request('/app.js', headers: ['Origin: null'])['status'])->toBe(403);
+});
+
 it('refuse une action sans jeton CSRF et une origine étrangère', function () {
     $missingCsrf = $this->http->request('/api/action', 'POST', [], ['action' => 'wake']);
     $foreignOrigin = $this->http->request('/api/state', 'GET', ['Origin: https://example.invalid']);

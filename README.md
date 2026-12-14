@@ -55,6 +55,8 @@ Les limites, la prise en charge des appels d’outils et les tarifs dépendent d
 
 Le service cron programme un réveil par tranche de cinq minutes. Le worker traite également les messages web, les réponses Telegram et les retours des assistants. Un réveil peut se terminer au premier appel sans publication. Le Master a accès au solde et peut consulter `get_usage`.
 
+Le worker Symfony Messenger consomme la file `atelier` stockée dans `state.json`. Un traitement en échec est consigné dans **Activité** et le worker passe au suivant. Une exécution interrompue reste consultable pour vérifier les appels et réservations en attente. Docker relance le conteneur si le processus s’arrête.
+
 Avant chaque appel distant, le backend réserve un montant en microdollars entiers sur le budget commun. Avec ce premier calcul conservateur, la réservation d’entrée utilise **la fenêtre complète déclarée**. La sortie utilise `max_output`. Un appel court peut donc être bloqué si ce montant dépasse le solde. Pour que le plafond local couvre les frais de ton compte, la fenêtre et les tarifs déclarés doivent couvrir le modèle et ses catégories facturables. Le rapprochement automatique utilise les compteurs d’entrée et de sortie retournés par l’API. Les éventuelles remises de cache ne sont pas déduites. Le tableau de bord présente un coût estimé.
 
 Si le fournisseur laisse l’issue d’un appel incertaine, la réservation reste active. Après vérification dans le compte fournisseur, tu peux la rapprocher dans **Activité** en saisissant le montant confirmé. Les totaux sont attribués au modèle utilisé lors de l’appel. La jauge de contexte concerne la requête préparée et sa marge pour la réponse.

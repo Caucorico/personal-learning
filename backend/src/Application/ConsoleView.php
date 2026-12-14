@@ -125,7 +125,7 @@ final class ConsoleView
             $kinds[$event['kind']] = true;
             if (($filters['kind'] !== '' && $event['kind'] !== $filters['kind'])
                 || ($filters['agent'] !== '' && $event['agent'] !== $filters['agent'])
-                || ($filters['job'] !== '' && ($event['details']['job'] ?? '') !== $filters['job'])
+                || ($filters['job'] !== '' && (string) ($event['details']['job'] ?? '') !== $filters['job'])
                 || ($filters['model_call'] !== '' && ($event['details']['model_call'] ?? '') !== $filters['model_call'])) {
                 continue;
             }
@@ -152,6 +152,9 @@ final class ConsoleView
         foreach (array_slice($matches,($page-1)*$size,$size) as $index) {
             $event = $s['events'][$index];
             $details = $event['details'] ?? [];
+            if (isset($details['job'])) {
+                $details['job'] = (string) $details['job'];
+            }
             $job = $s['jobs'][$details['job'] ?? ''] ?? null;
             if ($job !== null) {
                 $details += ['trigger'=>$job['kind'],'channel'=>$job['origin'] ?? null];

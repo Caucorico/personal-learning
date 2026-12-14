@@ -111,7 +111,7 @@ final class Decisions
             }
             $onTelegram = ($job['origin'] ?? null) === 'telegram';
             if ($onTelegram || $job['room'] !== null) {
-                $candidates[$call] = ['job'=>$jobId,'agent'=>$job['agent'],'room_id'=>$onTelegram ? null : $job['room'],
+                $candidates[$call] = ['job'=>(string) $jobId,'agent'=>$job['agent'],'room_id'=>$onTelegram ? null : $job['room'],
                     'mission'=>$job['mission'] ?? null,
                     'type'=>$onTelegram ? 'reply_telegram' : 'reply_room'];
             }
@@ -132,7 +132,7 @@ final class Decisions
                 continue;
             }
             $candidate = $candidates[$activeCall];
-            if ($event['kind'] === 'fin' && ($event['details']['job'] ?? null) === $candidate['job']) {
+            if ($event['kind'] === 'fin' && (string) ($event['details']['job'] ?? '') === $candidate['job']) {
                 $activeCall = null;
                 continue;
             }

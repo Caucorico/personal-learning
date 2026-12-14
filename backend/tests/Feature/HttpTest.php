@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Application\Workspace;
+use Atelier\Application\{Budget, Workspace};
 use Tests\Support\HttpServer;
 
 beforeEach(function () {
@@ -103,6 +103,40 @@ it('exécute le réveil silencieux du cron et expose son appel dans la consommat
     $stats = $this->http->json('/api/statistics/decisions?period=all');
     expect(array_column($stats['decisions'], 'calls', 'id'))->toBe(['get_schedule' => 1, 'reply_room' => 1, 'no_action' => 1]);
     expect($stats['silent_wakes'])->toMatchArray(['executions' => 1, 'calls' => 1, 'cost' => 0]);
+});
+
+it('poursuit avec Messenger après une erreur et récupère les anciennes clés numériques', function () {
+    $interrupted = '1234567890123456';
+    $failed = '1234567890123457';
+    $finalizationFailed = '1234567890123458';
+    $successful = '1234567890123459';
+    $local = $this->app->catalog->available('local');
+    $this->app->store->change(static function (&$state) use ($interrupted, $failed, $finalizationFailed, $successful, $local): void {
+        $broken = Workspace::missionAgent($state, 'modèle-indisponible', 'Assistant sans modèle');
+        $template = Workspace::queue($state, 'master', 'wake', 'Réveil de test');
+        $job = $state['jobs'][$template];
+        unset($state['jobs'][$template]);
+        $state['jobs'][$interrupted] = array_replace($job, ['status'=>'running']);
+        $state['jobs'][$failed] = array_replace($job, ['agent'=>$broken]);
+        $state['jobs'][$finalizationFailed] = $job;
+        $state['jobs'][$successful] = $job;
+        $call = Budget::reserve($state, 'master', 'local', $local, $finalizationFailed);
+        $state['usage'][$call]['cost'] = []; // Force a TypeError when finalization totals this job.
+        Workspace::event($state, 'réveil', 'Ancien événement', details: ['job'=>(int) $interrupted]);
+    });
+
+    expect($this->http->console('messenger:consume', 'atelier', '--stop-when-empty'))->toBe(0);
+
+    $jobs = $this->app->store->read()['jobs'];
+    expect($jobs[$interrupted]['status'])->toBe('interrupted')
+        ->and($jobs[$failed]['status'])->toBe('failed')
+        ->and($jobs[$finalizationFailed]['status'])->toBe('interrupted')
+        ->and($jobs[$successful]['status'])->toBe('done');
+    $history = $this->http->json('/api/events?job='.$interrupted);
+    expect($history['total'])->toBe(2)
+        ->and($history['items'][0]['details']['job'])->toBe($interrupted);
+    $finished = $this->http->json('/api/events?kind=fin&job='.$successful)['items'][0]['details'];
+    expect($finished['job'])->toBe($successful)->and($finished['model_calls'])->toBe(1);
 });
 
 it('reclasse une réponse directe enregistrée sous un ancien libellé ou sans décision', function (?string $room, string $type, string $oldType) {

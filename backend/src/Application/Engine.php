@@ -18,14 +18,24 @@ final class Engine
     /** Caller holds the workspace worker lock for the entire execution, including remote I/O. */
     public function next(): bool
     {
-        $picked = $this->store->change(function (&$s) {
+        $picked = $this->claimNext();
+        if ($picked === null) {
+            return false;
+        }
+        [$id,$job] = $picked;
+        $this->runClaimed($id,$job);
+        return true;
+    }
+
+    /** @return array{string, array}|null */
+    public function claimNext(): ?array
+    {
+        return $this->store->change(static function (&$s) {
             $chosen = null;
-            foreach ($s['jobs'] as $id=>$job) {
+            foreach ($s['jobs'] as $key=>$job) {
+                $id = (string) $key;
                 if ($job['status'] === 'running') {
-                    $s['jobs'][$id]['status'] = 'interrupted';
-                    self::markMission($s,$job,'failed');
-                    Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],
-                        ['job'=>$id]+Budget::executionTotals($s,$id));
+                    self::markInterrupted($s,$id,$job);
                 }
                 if ($job['status'] === 'queued' && ($chosen === null || $job['kind'] === 'user')) {
                     $chosen = $id;
@@ -43,10 +53,12 @@ final class Engine
                 ['job'=>$chosen,'trigger'=>$job['kind']]);
             return [$chosen,$job];
         });
-        if (!$picked) {
-            return false;
-        }
-        [$id,$job] = $picked;
+    }
+
+    /** Persist the outcome before reporting a processing error to the consumer. */
+    public function runClaimed(string $id, array $job): ?Throwable
+    {
+        $failure = null;
         $details = ['job'=>$id,'trigger'=>$job['kind']];
         if (isset($job['origin'])) {
             $details['channel'] = $job['origin'];
@@ -56,6 +68,7 @@ final class Engine
             $status = 'done';
             $message = 'Exécution terminée';
         } catch (Throwable $e) {
+            $failure = $e;
             $status = 'failed';
             $message = 'Échec de l’exécution';
             $details['error'] = $e->getMessage();
@@ -75,12 +88,31 @@ final class Engine
                 self::markMission($s,$job,$status);
             }
             $context = $s['contexts'][$job['agent']] ?? [];
-            if (($context['job'] ?? null) === $id) {
+            if ((string) ($context['job'] ?? '') === $id) {
                 $details['model'] = $context['model'];
             }
             Workspace::event($s,$kind,$message,$job['agent'],$job['mission'],$details+Budget::executionTotals($s,$id));
         });
-        return true;
+        return $failure;
+    }
+
+    public function interrupt(string $id): void
+    {
+        $this->store->change(static function (&$s) use ($id): void {
+            $job = $s['jobs'][$id] ?? null;
+            if (($job['status'] ?? null) === 'running') {
+                self::markInterrupted($s,$id,$job);
+            }
+        });
+    }
+
+    private static function markInterrupted(array &$s, string $id, array $job): void
+    {
+        $s['jobs'][$id]['status'] = 'interrupted';
+        self::markMission($s,$job,'failed');
+        // The journal computes totals on read so recovery can commit independently of accounting.
+        Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],
+            ['job'=>$id,'trigger'=>$job['kind']]);
     }
 
     private function execute(string $id, array $job): void

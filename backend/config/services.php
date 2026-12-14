@@ -6,6 +6,7 @@ use Atelier\Infrastructure\{Curriculum, JsonStore, ModelDiscovery, ModelFactory,
 use Atelier\Infrastructure\Symfony\{AppSecret, ToolsFactory};
 use Atelier\Infrastructure\Symfony\Console\{CreateUserCommand, ImportModelCatalogCommand, VerifyCommand, WakeCommand, WorkCommand};
 use Atelier\Infrastructure\Symfony\Http\{ApiController, AuthController, BrowserController, BrowserSession, HttpSubscriber, McpController, ModelController};
+use Atelier\Infrastructure\Symfony\Messenger\{RunWorkspaceJobHandler, WorkspaceReceiver};
 use Atelier\Port\{Program, StateStore};
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\{env, inline_service, param, service};
@@ -13,6 +14,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\{env, inl
 return static function (ContainerConfigurator $container): void {
     $container->extension('framework', [
         'secret' => '%env(atelier_secret:APP_SECRET)%',
+        'messenger' => ['enabled' => true],
         'session' => [
             'handler_id' => null,
             'name' => 'ATELIERSESSID',
@@ -82,6 +84,9 @@ return static function (ContainerConfigurator $container): void {
             'anthropic' => env('ANTHROPIC_API_KEY'),
         ]);
     $services->set(WakeCommand::class);
-    $services->set(WorkCommand::class)->arg('$dataDir', param('atelier.data_dir'));
+    $services->set(WorkCommand::class);
+    $services->set(RunWorkspaceJobHandler::class);
+    $services->set(WorkspaceReceiver::class)->arg('$dataDir', param('atelier.data_dir'))
+        ->tag('messenger.receiver', ['alias' => 'atelier']);
     $services->set(VerifyCommand::class)->arg('$projectDir', param('kernel.project_dir'));
 };

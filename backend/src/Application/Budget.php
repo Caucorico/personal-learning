@@ -14,7 +14,7 @@ final class Budget
         $totals = ['model_calls'=>0,'unmeasured_calls'=>0,'job_input'=>0,'job_output'=>0,
             'job_cost'=>0,'unpriced_calls'=>0];
         foreach ($s['usage'] as $usage) {
-            if ($usage['job'] !== $job) {
+            if ((string) $usage['job'] !== $job) {
                 continue;
             }
             ++$totals['model_calls'];

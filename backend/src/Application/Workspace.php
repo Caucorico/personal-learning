@@ -36,7 +36,7 @@ final class Workspace
     public static function queue(array &$s, string $agent, string $kind, string $text, ?string $room = null, ?string $mission = null): string
     {
         self::activeItem($s['agents'], $agent);
-        $id = self::id();
+        $id = 'job_'.self::id();
         $s['jobs'][$id] = compact('agent','kind','text','room','mission') + ['status'=>'queued','at'=>date(DATE_ATOM)];
         return $id;
     }

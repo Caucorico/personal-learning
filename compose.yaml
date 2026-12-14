@@ -80,7 +80,8 @@ services:
       migrate:
         condition: service_completed_successfully
     networks: [default, auth-db]
-    command: ["php", "bin/console", "atelier:work"]
+    command: ["php", "bin/console", "messenger:consume", "atelier", "--sleep=0.65"]
+    restart: unless-stopped
   cron:
     <<: *app
     user: root

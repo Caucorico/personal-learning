@@ -43,8 +43,7 @@ final class Budget
         $cost = $held = $personal = $input = $output = 0;
         $totals = [];
         foreach ($s['usage'] as $r) {
-            // Unresolved reservations survive period changes until their outcome is known.
-            if ($r['status'] === 'held') {
+            if (self::isInFlight($s,$r)) {
                 $held += $r['reserved'];
             }
             if ($r['at'] < $start || $r['at'] >= $endDate || $r['status'] !== 'recorded') {
@@ -71,6 +70,12 @@ final class Budget
             'available'=>max(0,$cap-$cost-$held),'end'=>$end->format(DATE_ATOM),
             'unit'=>'micro-USD','by_agent_model'=>array_values($totals),
         ];
+    }
+
+    public static function isInFlight(array $s, array $usage): bool
+    {
+        return $usage['status'] === 'held' && empty($usage['uncertain'])
+            && ($s['jobs'][$usage['job']]['status'] ?? null) === 'running';
     }
 
     public static function usageByTrigger(array $s, ?\DateTimeImmutable $from, ?\DateTimeImmutable $until): array
@@ -169,25 +174,14 @@ final class Budget
     {
         $r = &$s['usage'][$id];
         if ($r['status'] !== 'held') {
-            throw new DomainException('Appel déjà rapproché.');
+            throw new DomainException('Appel déjà terminé.');
         }
         if ($counts === null || !is_int($counts['input'] ?? null) || !is_int($counts['output'] ?? null)
             || $counts['input'] < 0 || $counts['output'] < 0) {
-            $r['uncertain'] = true;
+            $r['status'] = 'unmeasured';
             return;
         }
         $cost = self::charge($counts['input'],$cfg['input_rate']) + self::charge($counts['output'],$cfg['output_rate']);
         $r = array_merge($r, $counts, ['cost'=>$cost,'status'=>'recorded']);
-    }
-
-    public static function reconcile(array &$s, string $id, int $cost): void
-    {
-        $r = Workspace::item($s['usage'],$id);
-        $interrupted = ($s['jobs'][$r['job']]['status'] ?? '') === 'interrupted';
-        if ($r['status'] !== 'held' || (empty($r['uncertain']) && !$interrupted)) {
-            throw new DomainException('Seuls les appels à l’issue inconnue peuvent être rapprochés.');
-        }
-        $s['usage'][$id] = array_merge($r,['cost'=>$cost,'status'=>'recorded','reconciled'=>true]);
-        Workspace::event($s,'budget','Dépense rapprochée manuellement',$r['agent']);
     }
 }

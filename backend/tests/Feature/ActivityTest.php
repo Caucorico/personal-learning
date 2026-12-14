@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Application\{Budget,Catalog,ConsoleView,Engine,Workspace};
+use Atelier\Application\{Catalog,ConsoleView,Engine,Workspace};
 use Atelier\Infrastructure\ResponsesModel;
 
 beforeEach(function () {
@@ -20,8 +20,10 @@ beforeEach(function () {
     $round = 0;
     $model = new ResponsesModel('https://fixture.invalid', 'fixture-secret', function ($url, $headers, $body) use (&$round) {
         if ($round === 0) {
-            $event = $this->view->events($this->app->store->read(), ['kind' => 'ia'])['items'][0];
+            $state = $this->app->store->read();
+            $event = $this->view->events($state, ['kind' => 'ia'])['items'][0];
             $this->pendingTrace = $this->view->eventTrace($this->app->store, $event['id']);
+            $this->pendingSnapshot = $this->view->snapshot($state);
             $this->firstRequest = $body;
         }
 
@@ -52,6 +54,16 @@ it('rend le prompt consultable avant la réponse du fournisseur', function () {
     expect($this->pendingTrace['pending'])->toBeTrue();
     expect($this->pendingTrace['request'])->toBe($this->firstRequest);
     expect($this->pendingTrace['response'])->toBeNull();
+});
+
+it('réserve le budget seulement pendant l’appel et le libère même quand le coût reste inconnu', function () {
+    expect($this->pendingSnapshot['budget']['held'])->toBe(1200);
+    expect($this->pendingSnapshot['holds'])->toHaveCount(1);
+
+    $snapshot = $this->view->snapshot($this->state);
+    expect($snapshot['holds'])->toBeEmpty();
+    expect($snapshot['budget']['held'])->toBe(0);
+    expect($snapshot['budget']['available'])->toBe(999954);
 });
 
 it('rattache les deux outils d’un tour à un seul appel IA mesuré', function () {
@@ -196,12 +208,11 @@ it('totalise les tokens mesurés et les coûts connus dans l’événement de fi
     expect($unmeasured['outcome'])->toBe('Terminé');
 });
 
-it('restitue le coût rapproché d’un appel sans compteurs', function () {
+it('restitue le coût historiquement confirmé d’un appel sans compteurs', function () {
     $call = $this->calls[0]['details']['model_call'];
-    $store = $this->app->store;
-    $store->change(static fn (&$state) => Budget::reconcile($state, $call, 125));
+    $state = $this->state;
+    $state['usage'][$call] = array_replace($state['usage'][$call], ['status' => 'recorded', 'cost' => 125, 'reconciled' => true]);
 
-    $state = $store->read();
     $details = $this->view->events($state, ['job' => $this->jobs[0], 'kind' => 'ia'])['items'][0]['details'];
     $finished = $this->view->events($state, ['job' => $this->jobs[0], 'kind' => 'fin'])['items'][0]['details'];
 

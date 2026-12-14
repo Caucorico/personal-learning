@@ -140,15 +140,6 @@ export function actionForm(kind, id, state, { start, slot } = {}) {
             </>,
             submit: args => action('settings', { ...args, default: args.model })
         };
-    case 'reconcile':
-        return {
-            title: 'Rapprocher la dépense',
-            fields: <>
-                <p>Reporte le montant confirmé par ton fournisseur pour cet appel, en USD.</p>
-                <Field name="amount" label="Montant confirmé" />
-            </>,
-            submit: submit('reconcile', { id })
-        };
     case 'preference':
         return {
             title: 'Préférence durable',

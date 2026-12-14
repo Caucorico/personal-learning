@@ -44,7 +44,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     case 'telegram': return <Telegram state={state} />;
     case 'agenda': return <Agenda state={state} openForm={openForm} />;
     case 'agents': return <Agents state={state} openForm={openForm} />;
-    case 'activity': return <Activity state={state} search={search} openForm={openForm} period={period} setPeriod={setPeriod} />;
+    case 'activity': return <Activity state={state} search={search} period={period} setPeriod={setPeriod} />;
     case 'statistics': return <Statistics state={state} period={period} setPeriod={setPeriod} />;
     case 'settings': return <Settings state={state} openForm={openForm} refresh={refresh} />;
     default: return <Home state={state} composer={composer} />;

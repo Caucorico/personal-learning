@@ -43,8 +43,7 @@ final class ConsoleView
     {
         $holds = [];
         foreach ($s['usage'] as $id=>$row) {
-            if ($row['status'] === 'held') {
-                $row['can_reconcile'] = !empty($row['uncertain']) || ($s['jobs'][$row['job']]['status'] ?? '') === 'interrupted';
+            if (Budget::isInFlight($s,$row)) {
                 $holds[] = ['id'=>$id]+$row;
             }
         }
@@ -184,8 +183,8 @@ final class ConsoleView
                     $details['reconciled'] = !empty($usage['reconciled']);
                     $details['outcome'] = match (true) {
                         isset($usage['error']) => 'Échec',
-                        $usage['status'] === 'recorded', !empty($usage['uncertain']) => 'Terminé',
-                        ($s['jobs'][$usage['job']]['status'] ?? '') === 'running' => 'En cours',
+                        $usage['status'] === 'recorded', $usage['status'] === 'unmeasured', !empty($usage['uncertain']) => 'Terminé',
+                        Budget::isInFlight($s,$usage) => 'En cours',
                         default => 'Sans confirmation',
                     };
                     if (isset($usage['error'])) {
@@ -215,7 +214,7 @@ final class ConsoleView
                 return null;
             }
             $usage = $s['usage'][$call];
-            $waiting = $usage['status'] === 'held' && empty($usage['uncertain']);
+            $waiting = Budget::isInFlight($s,$usage);
             foreach ($items as $item) {
                 $waiting = $waiting || (isset($item['call_id']) && !isset($item['tool_event']))
                     || (array_key_exists('room_id',$item) && !isset($item['message_id']));
@@ -246,9 +245,6 @@ final class ConsoleView
             return $this->tools->run($s,'master',self::ACTION_TOOLS[$action],$a);
         }
         switch ($action) {
-            case 'reconcile':
-                Budget::reconcile($s,(string)($a['id'] ?? ''),Catalog::money($a['amount'] ?? ''));
-                return true;
             case 'message':
                 $room = (string)($a['room'] ?? '');
                 Workspace::activeItem($s['rooms'],$room);

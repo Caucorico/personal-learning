@@ -142,7 +142,6 @@ export function Statistics({ state, period, setPeriod }) {
                 </>}
             </Panel>
         </div>
-        {money && rows.length > 0 && <p className="muted mini">Les montants proviennent des tarifs configurés ou d’un rapprochement manuel.</p>}
         <DecisionTimeline state={state} />
     </div>;
 }

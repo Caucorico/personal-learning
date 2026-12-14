@@ -23,13 +23,16 @@ it('copie le modèle par défaut à la création d’un assistant', function () 
 
 it('partage le plafond entre assistants et comptabilise les dépenses en microdollars', function () {
     $store = $this->app->store;
-    $reservation = $store->change(fn (&$state) => Budget::reserve($state, $this->newAgent, 'openai/test', $this->modelConfig, 't1'));
+    $reservation = $store->change(function (&$state) {
+        $job = Workspace::queue($state, $this->newAgent, 'wake', 'Appel en cours');
+        $state['jobs'][$job]['status'] = 'running';
+        return Budget::reserve($state, $this->newAgent, 'openai/test', $this->modelConfig, $job);
+    });
+
+    expect(Budget::summary($store->read(), $this->newAgent)['held'])->toBe(12000);
 
     expect(fn () => $store->change(fn (&$state) => Budget::reserve($state, 'master', 'openai/test', $this->modelConfig, 't2')))
         ->toThrow(DomainException::class);
-
-    $store->change(fn (&$state) => Budget::settle($state, $reservation, $this->modelConfig, null));
-    expect(Budget::summary($store->read(), $this->newAgent)['held'])->toBe(12000);
 
     $store->change(fn (&$state) => Budget::settle($state, $reservation, $this->modelConfig, ['input' => 10, 'output' => 5]));
     $balance = Budget::summary($store->read(), $this->newAgent);
@@ -68,18 +71,28 @@ it('applique un plafond nul avant d’appeler le fournisseur et trace le refus',
     expect($last['details']['error'])->toBe('Budget insuffisant pour couvrir cet appel.');
 });
 
-it('autorise le rapprochement manuel seulement après une dépense incertaine', function () {
+it('libère les réservations des exécutions interrompues avant de reprendre la file', function () {
     $store = $this->app->store;
-    $measured = $store->change(fn (&$state) => Budget::reserve($state, $this->newAgent, 'openai/test', $this->modelConfig, 't1'));
-    $store->change(fn (&$state) => Budget::settle($state, $measured, $this->modelConfig, ['input' => 10, 'output' => 5]));
-    $unknown = $store->change(fn (&$state) => Budget::reserve($state, $this->newAgent, 'openai/test', $this->modelConfig, 't3'));
+    [$next, $interrupted, $reservation] = $store->change(function (&$state) {
+        $next = Workspace::queue($state, 'master', 'user', 'Message prioritaire', 'general');
+        $interrupted = Workspace::queue($state, $this->newAgent, 'wake', 'Appel interrompu');
+        $state['jobs'][$interrupted]['status'] = 'running';
+        $reservation = Budget::reserve($state, $this->newAgent, 'openai/test', $this->modelConfig, $interrupted);
+        $state['usage']['legacy'] = ['uncertain' => true] + $state['usage'][$reservation];
+        return [$next, $interrupted, $reservation];
+    });
+    $view = new ConsoleView($this->catalog, $this->app->tools);
+    $before = $view->snapshot($store->read());
+    expect($before['budget']['held'])->toBe(12000);
+    expect(array_column($before['holds'], 'id'))->toBe([$reservation]);
 
-    expect(fn () => $store->change(fn (&$state) => Budget::reconcile($state, $unknown, 900)))->toThrow(DomainException::class);
+    $engine = new Engine($store, $this->app->tools, $this->catalog, fn () => throw new LogicException('Aucun appel attendu.'));
+    expect($engine->claimNext()[0])->toBe($next);
 
-    $store->change(fn (&$state) => Budget::settle($state, $unknown, $this->modelConfig, null));
-    $store->change(fn (&$state) => Budget::reconcile($state, $unknown, 900));
-    $balance = Budget::summary($store->read(), $this->newAgent);
-
-    expect($balance['held'])->toBe(0);
-    expect($balance['personal'])->toBe(1100);
+    $state = $store->read();
+    $after = $view->snapshot($state);
+    expect($state['jobs'][$interrupted]['status'])->toBe('interrupted');
+    expect($after['budget']['available'])->toBe(20000);
+    expect($after['holds'])->toBeEmpty();
+    expect(Budget::executionTotals($state, $interrupted)['unpriced_calls'])->toBe(2);
 });

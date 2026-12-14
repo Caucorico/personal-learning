@@ -11,9 +11,11 @@ it('partage le plafond entre deux processus concurrents', function () {
         $store = new Atelier\Infrastructure\JsonStore($argv[1], Atelier\Application\Workspace::initial());
         try {
             $store->change(static function (&$state) {
+                $job = Atelier\Application\Workspace::queue($state, 'master', 'wake', 'Appel concurrent');
+                $state['jobs'][$job]['status'] = 'running';
                 Atelier\Application\Budget::reserve($state, 'master', 'test', [
                     'context' => 1000, 'output' => 100, 'input_rate' => 1000000, 'output_rate' => 1000000,
-                ], 'parallel');
+                ], $job);
                 usleep(30000);
             });
         } catch (DomainException) {

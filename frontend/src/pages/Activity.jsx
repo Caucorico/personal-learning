@@ -19,7 +19,7 @@ function Context({ state }) {
     </>;
 }
 
-export function Activity({ state, search, openForm, period, setPeriod }) {
+export function Activity({ state, search, period, setPeriod }) {
     const revision = JSON.stringify([state.eventCount, state.budget, state.context, state.holds, state.now.slice(0, 10)]);
     const missions = Object.entries(state.missions || {}).filter(([, mission]) => mission.model);
     const visibleMissions = [...missions.filter(([, mission]) => mission.status === 'open'),
@@ -40,12 +40,10 @@ export function Activity({ state, search, openForm, period, setPeriod }) {
         </Panel>}
         <EventJournal key={search} state={state} search={search} revision={revision} />
         <Usage state={state} period={period} setPeriod={setPeriod} revision={revision} />
-        {state.holds.length > 0 && <Panel title="Réservations en attente">
-            {state.holds.map(hold => <Row key={hold.id} title={agentName(state, hold.agent) + ' · ' + usd(hold.reserved)}
+        {state.holds.length > 0 && <Panel title="Appels en cours">
+            {state.holds.map(hold => <Row key={hold.id} title={agentName(state, hold.agent)}
                 description={modelName(state, hold.model) + ' · ' + date(state, hold.at)}
-                side={hold.can_reconcile
-                    ? <button type="button" className="secondary" onClick={() => openForm('reconcile', hold.id)}>Rapprocher</button>
-                    : <Chip>En cours</Chip>} />)}
+                side={usd(hold.reserved) + ' réservés'} />)}
         </Panel>}
     </div>;
 }

@@ -31,19 +31,20 @@ final class Engine
     public function claimNext(): ?array
     {
         return $this->store->change(static function (&$s) {
-            $chosen = null;
+            $firstQueued = $firstUser = null;
             foreach ($s['jobs'] as $key=>$job) {
                 $id = (string) $key;
                 if ($job['status'] === 'running') {
                     self::markInterrupted($s,$id,$job);
                 }
-                if ($job['status'] === 'queued' && ($chosen === null || $job['kind'] === 'user')) {
-                    $chosen = $id;
+                if ($job['status'] === 'queued') {
+                    $firstQueued ??= $id;
                     if ($job['kind'] === 'user') {
-                        break;
+                        $firstUser ??= $id;
                     }
                 }
             }
+            $chosen = $firstUser ?? $firstQueued;
             if ($chosen === null) {
                 return null;
             }
@@ -111,7 +112,7 @@ final class Engine
         $s['jobs'][$id]['status'] = 'interrupted';
         self::markMission($s,$job,'failed');
         // The journal computes totals on read so recovery can commit independently of accounting.
-        Workspace::event($s,'interruption','Exécution interrompue ; vérifier les appels en attente.',$job['agent'],$job['mission'],
+        Workspace::event($s,'interruption','Exécution interrompue.',$job['agent'],$job['mission'],
             ['job'=>$id,'trigger'=>$job['kind']]);
     }
 

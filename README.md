@@ -63,6 +63,8 @@ Si le fournisseur laisse l’issue d’un appel incertaine, la réservation rest
 
 ## Connexions facultatives
 
+**Accès via un reverse proxy.** Configure le proxy pour transmettre les requêtes vers le backend en conservant le nom d’hôte. Passe au service `backend` les variables `ATELIER_WEB_HOST`, avec le nom DNS public de l’atelier, et `ATELIER_TRUSTED_PROXY`, avec l’adresse IP du proxy vue par le backend. Symfony utilise cette adresse pour reconnaître le HTTPS et l’IP du client transmis par le proxy.
+
 **Client MCP externe.** Tu peux laisser `MCP_TOKEN=` vide pour utiliser l’interface web avec ton compte et le Master lancé par le cron. Quand le modèle demande à consulter l’agenda, par exemple, l’application PHP exécute l’outil et lui renvoie le résultat. Pour appeler un modèle distant, elle utilise la clé API de son fournisseur.
 
 Si tu relies un autre programme à l’atelier via `http://127.0.0.1:8080/mcp`, ce programme est un *client MCP*. Pour lui donner les droits du Master, tu peux choisir un jeton secret, le mettre dans `MCP_TOKEN` et renseigner la même valeur dans le client. À chaque requête, le client envoie le mot `Bearer` suivi d’un espace et du jeton dans l’en-tête HTTP `Authorization`. Avec la valeur fictive du fichier ci-dessus, cela donne l’en-tête suivant.
@@ -95,7 +97,7 @@ PostgreSQL stocke les comptes web, le catalogue des modèles et les clés API ch
 
 Les migrations versionnées se trouvent dans `backend/migrations/`. Doctrine Migrations utilise DBAL pour gérer le schéma PostgreSQL. Au démarrage, le service `migrate` applique les versions en attente avant que le service web se lance. Pour afficher l’état des migrations, utilise `docker compose run --rm migrate php vendor/bin/doctrine-migrations status`.
 
-Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. L’interface est destinée à un usage personnel en boucle locale.
+Les services partagent le volume Docker `atelier-personnel_atelier-data`. Les écritures dans `state.json` sont protégées par un verrou et un remplacement atomique. Le fichier réunit les entités métier, l’historique des événements, la file de travail et les réservations. Les requêtes et réponses des modèles sont conservées dans `model-traces/` sur ce même volume et chargées à l’ouverture du détail. Le programme électronique source est lu à la demande. Par défaut, l’interface est accessible en boucle locale.
 
 Le noyau, les contrôleurs HTTP et les commandes Symfony sont dans `backend/src/Infrastructure/Symfony/`. Le conteneur assemble les services et relie les ports à leurs adaptateurs dans `backend/config/services.php`. Les couches `Application` et `Port` restent indépendantes de Symfony. Docker Compose utilise le mode `dev` par défaut. Définis `APP_ENV=prod` dans le fichier `.env` pour activer le mode production.
 

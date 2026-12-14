@@ -14,6 +14,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\{env, inl
 return static function (ContainerConfigurator $container): void {
     $container->extension('framework', [
         'secret' => '%env(atelier_secret:APP_SECRET)%',
+        'trusted_proxies' => '%env(ATELIER_TRUSTED_PROXY)%',
+        'trusted_headers' => ['x-forwarded-for', 'x-forwarded-proto'],
         'messenger' => ['enabled' => true],
         'session' => [
             'handler_id' => null,
@@ -29,6 +31,8 @@ return static function (ContainerConfigurator $container): void {
         ->set('atelier.default_data_dir', dirname(__DIR__, 2).'/var')
         ->set('atelier.data_dir', env('APP_DATA')->default('atelier.default_data_dir'))
         ->set('env(APP_SECRET)', '')
+        ->set('env(ATELIER_TRUSTED_PROXY)', '')
+        ->set('env(ATELIER_WEB_HOST)', '')
         ->set('env(ATELIER_DB_DSN)', '')
         ->set('env(ATELIER_DB_USER)', '')
         ->set('env(ATELIER_DB_PASSWORD)', '')
@@ -73,7 +77,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set(ApiController::class);
     $services->set(ModelController::class);
     $services->set(McpController::class)->arg('$ownerToken', env('MCP_TOKEN'));
-    $services->set(HttpSubscriber::class);
+    $services->set(HttpSubscriber::class)->arg('$webHost', env('ATELIER_WEB_HOST'));
 
     $services->set(CreateUserCommand::class);
     $services->set(ImportModelCatalogCommand::class)

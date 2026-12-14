@@ -15,12 +15,12 @@ use TypeError;
 
 final class HttpSubscriber implements EventSubscriberInterface
 {
-    public function __construct(private BrowserSession $browserSession) {}
+    public function __construct(private BrowserSession $browserSession, private string $webHost) {}
 
     public static function getSubscribedEvents(): array
     {
         return [
-            KernelEvents::REQUEST => [['restrictToLocalOrigin', 256], ['requireWebUser', 0]],
+            KernelEvents::REQUEST => [['restrictOrigin', 256], ['requireWebUser', 0]],
             KernelEvents::EXCEPTION => ['renderError', 0],
             KernelEvents::RESPONSE => 'addSecurityHeaders',
         ];
@@ -36,11 +36,15 @@ final class HttpSubscriber implements EventSubscriberInterface
         }
     }
 
-    public function restrictToLocalOrigin(RequestEvent $event): void
+    public function restrictOrigin(RequestEvent $event): void
     {
         $request = $event->getRequest();
+        $allowedHosts = ['127.0.0.1', 'localhost', '[::1]'];
+        if ($this->webHost !== '') {
+            $allowedHosts[] = $this->webHost;
+        }
         $origin = $request->headers->get('Origin');
-        if (!in_array($request->getHost(), ['127.0.0.1', 'localhost', '[::1]'], true)
+        if (!in_array($request->getHost(), $allowedHosts, true)
             || ($origin !== null && $origin !== $request->getSchemeAndHttpHost())) {
             $event->setResponse(new Response('Origine refusée.', 403));
         }

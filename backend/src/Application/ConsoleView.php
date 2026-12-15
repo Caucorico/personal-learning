@@ -10,7 +10,7 @@ final class ConsoleView
 {
     private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot',
         'edit_slot'=>'edit_slot','delete_slot'=>'delete_slot','preference'=>'set_preference','delete_project'=>'delete_project','delete_room'=>'delete_room',
-        'delete_agent'=>'delete_agent'];
+        'delete_agent'=>'delete_agent','task'=>'save_task','delete_task'=>'delete_task'];
 
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
@@ -26,6 +26,7 @@ final class ConsoleView
         $sessions = Workspace::projectRows($s,'sessions');
         return ['agents'=>(object)$agentRows,'mission_agents'=>(object)array_map(static fn(array $agent): string => $agent['name'], $missionAgents),
             'projects'=>(object)Workspace::active($s['projects']),'rooms'=>(object)$rooms,
+            'tasks'=>(object)Workspace::active($s['tasks'] ?? []),
             'sessions'=>array_values($sessions),'progress'=>(object)Workspace::progress($sessions),
             'messages'=>array_values(array_filter($s['messages'],static fn($m)=>$m['channel'] === 'web' && isset($rooms[$m['room']]))),
             'settings'=>$s['settings'],'profile'=>(object)$s['profile'],'models'=>(object)$this->catalog->models(),

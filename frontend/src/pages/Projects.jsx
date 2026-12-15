@@ -1,8 +1,9 @@
 import { CardLink, Chip, Empty, Link, Panel, Pending, Row } from '../components/ui';
 import { useResource } from '../hooks/useResource';
 import { agentName, date, statuses } from '../utils/format';
+import { ProjectTasks } from './Tasks';
 
-export function Projects({ state, id, lesson, openForm }) {
+export function Projects({ state, id, lesson, openForm, refresh, notify }) {
     if (!Object.hasOwn(state.projects, id)) {
         if (Object.keys(state.projects).length === 0) return <Empty>Aucun projet actif.</Empty>;
         return <div className="cards">
@@ -13,7 +14,7 @@ export function Projects({ state, id, lesson, openForm }) {
         </div>;
     }
     if (lesson) return <Lesson state={state} id={id} lesson={lesson} openForm={openForm} />;
-    return <Project state={state} id={id} openForm={openForm} />;
+    return <Project state={state} id={id} openForm={openForm} refresh={refresh} notify={notify} />;
 }
 
 function lessonLabel(progress, id) {
@@ -45,7 +46,7 @@ function Lesson({ state, id, lesson, openForm }) {
     </div>;
 }
 
-function Project({ state, id, openForm }) {
+function Project({ state, id, openForm, refresh, notify }) {
     const project = state.projects[id];
     const { data: modules, error } = useResource(project.curriculum ? '/api/program' : null);
     const progress = state.progress[id];
@@ -71,6 +72,7 @@ function Project({ state, id, openForm }) {
                 <button type="button" className="secondary danger" onClick={() => openForm('delete_project', id)}>Supprimer</button>
             </div>
         </Panel>
+        <ProjectTasks state={state} projectId={id} openForm={openForm} refresh={refresh} notify={notify} />
         <Panel title="Séances">
             {sessions.length ? sessions.map((session, index) =>
                 <Row key={sessions.length - index} title={session.summary}

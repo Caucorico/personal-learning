@@ -19,3 +19,5 @@ export const statuses = {
     bloque: 'Bloqué',
     en_cours: 'En cours'
 };
+
+export const taskStatuses = { todo: 'À faire', done: 'Terminée' };

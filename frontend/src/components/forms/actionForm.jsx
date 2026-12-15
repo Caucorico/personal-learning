@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { action } from '../../api/client';
-import { statuses } from '../../utils/format';
+import { statuses, taskStatuses } from '../../utils/format';
 import { localMinute, slotTimeLabel } from '../agenda/slotTime';
 import { SelectField } from '../ui';
 
@@ -58,7 +58,7 @@ function ModelFields({ models, current }) {
     </>;
 }
 
-export function actionForm(kind, id, state, { start, slot } = {}) {
+export function actionForm(kind, id, state, { start, slot, projectId } = {}) {
     const agent = state.agents[id];
     const project = state.projects[id];
     const [entity, occurrence] = id.split('|');
@@ -69,7 +69,7 @@ export function actionForm(kind, id, state, { start, slot } = {}) {
     case 'delete_room':
     case 'delete_agent': {
         const [title, name, effect, page] = {
-            delete_project: ['Supprimer le projet', project?.title, 'Ses séances, ses documents et les salons associés seront également masqués.', 'projects'],
+            delete_project: ['Supprimer le projet', project?.title, 'Ses séances, ses documents et les salons associés seront également masqués. Les tâches liées deviendront indépendantes.', 'projects'],
             delete_room: ['Supprimer le salon', state.rooms[id]?.name, 'Sa conversation sera masquée.', 'rooms'],
             delete_agent: ['Supprimer l’assistant', agent?.name, 'Ses salons seront masqués et sa clé MCP sera désactivée.']
         }[kind];
@@ -98,6 +98,32 @@ export function actionForm(kind, id, state, { start, slot } = {}) {
                 location.hash = 'projects/' + result.project;
             }
         };
+    case 'task': {
+        const task = state.tasks[id];
+        const projects = Object.fromEntries(Object.entries(state.projects).map(([key, item]) => [key, item.title]));
+        return {
+            title: task ? 'Modifier la tâche' : 'Nouvelle tâche',
+            emptyFields: ['notes', 'due_date', 'project'],
+            fields: <>
+                <Field name="title" label="Nom de la tâche" value={task?.title} />
+                <Field name="notes" label="Notes" value={task?.notes} type="textarea" required={false} />
+                <SelectField name="status" label="État" options={taskStatuses} defaultValue={task?.status ?? 'todo'} />
+                <Field name="due_date" label="Échéance" value={task?.due_date ?? ''} type="date" required={false} />
+                <SelectField name="project" label="Projet associé" options={{ '': 'Aucun', ...projects }}
+                    defaultValue={task?.project ?? projectId ?? ''} />
+            </>,
+            submit: args => action('task', { ...args, notes: args.notes.trim(), ...(task && { id }) }),
+            success: task ? 'Tâche mise à jour.' : 'Tâche créée.',
+            deleteForm: task && {
+                title: 'Supprimer la tâche',
+                fields: <p>Supprimer « {task.title} » de la liste des tâches ?</p>,
+                danger: true,
+                submitLabel: 'Supprimer',
+                success: 'Tâche supprimée.',
+                submit: submit('delete_task', { id })
+            }
+        };
+    }
     case 'session':
         return {
             title: 'Consigner une séance',

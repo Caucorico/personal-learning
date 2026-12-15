@@ -14,7 +14,7 @@ final class Workspace
             'agents'=>['master'=>['name'=>'Master','role'=>'Coordonner les projets de l’utilisateur.','model'=>'local']],
             'rooms'=>['general'=>['name'=>'Général','agent'=>'master','project'=>null]],
             'projects'=>['electronique'=>['title'=>'Électronique · Advent of Code','goal'=>'Construire un circuit dédié à Advent of Code.','curriculum'=>'source','notes'=>'']],
-            'sessions'=>[], 'flashcards'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
+            'tasks'=>[], 'sessions'=>[], 'flashcards'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
             'contexts'=>[], 'room_contexts'=>[], 'lastWake'=>null, 'telegramOffset'=>0, 'outbox'=>[],
         ];
     }
@@ -208,6 +208,13 @@ final class Workspace
         }
         $at = date(DATE_ATOM);
         $s[$kind][$id]['deleted_at'] = $at;
+        if ($kind === 'projects') {
+            foreach ($s['tasks'] ?? [] as $taskId=>$task) {
+                if ($task['project'] === $id && !isset($task['deleted_at'])) {
+                    $s['tasks'][$taskId]['project'] = null;
+                }
+            }
+        }
         if ($kind !== 'rooms') {
             $relation = $kind === 'agents' ? 'agent' : 'project';
             foreach ($s['rooms'] as $roomId=>$room) {

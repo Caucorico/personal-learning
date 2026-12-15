@@ -45,7 +45,10 @@ final class Tools
         'list_models'=>['Lister les modèles actifs pour les tâches déléguées, avec leurs identifiants, connexions, limites et tarifs en USD par million de tokens.',[],[]],
         'delegate_task'=>['Confier un travail ponctuel avec un résultat attendu. Choisir model_id dans list_models et expliquer dans model_reason pourquoi ce modèle convient à la tâche. Le résultat revient dans une mission interne.', ['model_id','prompt','model_reason'],['project','context_refs']],
         'set_preference'=>['Mémoriser une préférence durable exprimée par l’utilisateur.',['key','value'],[]],
-        'save_project'=>['Créer ou actualiser un projet. Fournir son id pour le modifier.',['title','goal'],['id','notes']],
+        'save_project'=>['Créer ou actualiser un projet, un objectif personnel qui s’inscrit dans la durée ou se réalise en plusieurs étapes. Fournir son id pour le modifier.',['title','goal'],['id','notes']],
+        'list_tasks'=>['Lister les tâches personnelles et leurs identifiants. Fournir project pour filtrer par projet.',[],['project']],
+        'save_task'=>['Créer une tâche personnelle pour une action ponctuelle. Fournir title à la création. Pour modifier une tâche, fournir son id et les champs à changer. Une chaîne vide efface les notes, l’échéance ou le projet associé.',[],['id','title','notes','status','due_date','project']],
+        'delete_task'=>['Supprimer une tâche personnelle de la liste en conservant ses données.',['id'],[]],
         'delete_project'=>['Supprimer un projet et les salons qui lui sont rattachés. Conserve les données et renvoie la date de suppression.',['id'],[]],
         'list_deleted_projects'=>['Lister les projets supprimés avec leur identifiant, leur titre et la date de suppression.',[],[]],
         'save_lesson'=>['Ajouter ou actualiser une leçon dans un projet.',['project','title','content'],['id']],
@@ -57,6 +60,7 @@ final class Tools
     ];
     private const MASTER_ONLY = ['create_agent','delete_agent','delete_room','delete_project','list_deleted_agents',
         'list_deleted_rooms','list_deleted_projects','list_models','delegate_task','set_preference','save_project','save_lesson',
+        'list_tasks','save_task','delete_task',
         'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor'];
     private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session',
         'create_flashcard','update_flashcard','delete_flashcard','get_flashcard_stats','list_at_risk_flashcards',
@@ -132,11 +136,13 @@ final class Tools
             }
             $properties = [];
             foreach (array_merge($required,$optional) as $key) {
-                $properties[$key] = match ($key) {
-                    'duration_minutes'=>['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.'],
-                    'tags'=>['type'=>'array','items'=>['type'=>'string'],'minItems'=>1,'maxItems'=>10,'description'=>'Tags thématiques courts.'],
-                    'project'=>['type'=>in_array($name,self::NULLABLE_PROJECT_TOOLS,true) ? ['string','null'] : 'string'],
-                    'model_reason'=>['type'=>'string','description'=>'Justification brève destinée à l’utilisateur. Relier le choix aux besoins de la tâche, par exemple la capacité du modèle, sa fenêtre de contexte ou son coût.'],
+                $properties[$key] = match (true) {
+                    $key === 'duration_minutes'=>['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.'],
+                    $key === 'tags'=>['type'=>'array','items'=>['type'=>'string'],'minItems'=>1,'maxItems'=>10,'description'=>'Tags thématiques courts.'],
+                    $key === 'project'=>['type'=>in_array($name,self::NULLABLE_PROJECT_TOOLS,true) ? ['string','null'] : 'string'],
+                    $key === 'model_reason'=>['type'=>'string','description'=>'Justification brève destinée à l’utilisateur. Relier le choix aux besoins de la tâche, par exemple la capacité du modèle, sa fenêtre de contexte ou son coût.'],
+                    $key === 'due_date'=>['type'=>'string','description'=>'Date d’échéance au format AAAA-MM-JJ, ou chaîne vide.'],
+                    $name === 'save_task' && $key === 'status'=>['type'=>'string','enum'=>['todo','done'],'description'=>'À faire (todo) ou terminée (done). La création utilise todo par défaut.'],
                     default=>['type'=>'string'],
                 };
             }
@@ -165,10 +171,11 @@ final class Tools
                 || ($k === 'project' && $v === null && in_array($name,self::NULLABLE_PROJECT_TOOLS,true))) {
                 continue; // Agenda and Flashcards validate their non-text arguments.
             }
-            $a[$k] = $k === 'description' && $v === '' && in_array($name,['set_slot','edit_slot'],true)
-                ? '' : Workspace::text($v,24000);
+            $canClear = ($k === 'description' && in_array($name,['set_slot','edit_slot'],true))
+                || ($name === 'save_task' && in_array($k,['notes','due_date','project'],true));
+            $a[$k] = $canClear && $v === '' ? '' : Workspace::text($v,24000);
         }
-        if (isset($a['project'])) {
+        if (isset($a['project']) && $a['project'] !== '') {
             Workspace::activeItem($s['projects'],$a['project']);
         }
         switch ($name) {
@@ -218,6 +225,18 @@ final class Tools
                 return Workspace::delete($s,'rooms',$a['id']);
             case 'delete_project':
                 return Workspace::delete($s,'projects',$a['id']);
+            case 'list_tasks':
+                $tasks = [];
+                foreach (Workspace::active($s['tasks'] ?? []) as $id=>$task) {
+                    if (!isset($a['project']) || $task['project'] === $a['project']) {
+                        $tasks[] = ['id'=>(string)$id] + $task;
+                    }
+                }
+                return $tasks;
+            case 'save_task':
+                return Tasks::save($s,$a);
+            case 'delete_task':
+                return Tasks::delete($s,$a['id']);
             case 'get_project':
                 $p = $s['projects'][$a['project']];
                 $p['documents'] = array_map(static fn($w)=>$w['title'],array_filter($s['works'] ?? [],static fn($w)=>$w['project'] === $a['project']));

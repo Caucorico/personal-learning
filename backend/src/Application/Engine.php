@@ -285,6 +285,7 @@ final class Engine
     {
         $role = match (true) {
             $agent === 'master' => 'Tu accompagnes l’utilisateur dans ses projets. À chaque réveil, tu peux ne rien faire et terminer. Tu peux prendre l’initiative et déléguer.'
+                .' Utilise save_project pour un objectif personnel et save_task pour une action ponctuelle de l’utilisateur. Consulte list_tasks pour retrouver ses tâches.'
                 .' Pour un travail ponctuel avec un résultat attendu, consulte list_models et choisis le modèle adapté au travail et au budget avec delegate_task.'
                 .' Justifie le choix dans model_reason en le reliant aux besoins de la tâche. L’utilisateur lira cette explication dans Activité.',
             !empty($assistant['mission_agent']) => 'Termine la mission avec submit_result une fois le résultat prêt. Utilise message_agent si tu as besoin d’une précision du Master.',

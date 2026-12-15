@@ -13,6 +13,7 @@ import { Revision } from './pages/Revision';
 import { Rooms } from './pages/Rooms';
 import { Settings } from './pages/Settings';
 import { Statistics } from './pages/Statistics';
+import { Tasks } from './pages/Tasks';
 import { Telegram } from './pages/Telegram';
 import { Work } from './pages/Work';
 import { date } from './utils/format';
@@ -22,6 +23,7 @@ const pages = {
     rooms: ['Salons', '◧', 'room', '＋ Nouveau salon'],
     telegram: ['Telegram', '↗'],
     projects: ['Projets', '▤', 'project', '＋ Nouveau projet'],
+    tasks: ['Tâches', '✓', 'task', '＋ Nouvelle tâche'],
     revision: ['Révision', '▱'],
     agenda: ['Agenda', '▦', 'slot', '＋ Créneau'],
     agents: ['Assistants', '◎', 'agent', '＋ Assistant'],
@@ -41,7 +43,9 @@ const snapshotFingerprint = state => JSON.stringify({ ...state, now: state.now.s
 function Page({ page, id, lesson, search, state, openForm, composer, period, setPeriod, refresh }) {
     switch (page) {
     case 'work': return Object.hasOwn(state.documents, id) ? <Work id={id} /> : <Empty>Document indisponible.</Empty>;
-    case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm} />;
+    case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm}
+        refresh={refresh} notify={composer.notify} />;
+    case 'tasks': return <Tasks state={state} openForm={openForm} refresh={refresh} notify={composer.notify} />;
     case 'revision': return <Revision key={id} state={state} initialProject={id} />;
     case 'rooms': return <Rooms state={state} id={id} composer={composer} openForm={openForm} />;
     case 'telegram': return <Telegram state={state} />;

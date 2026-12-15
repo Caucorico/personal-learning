@@ -6,7 +6,7 @@ namespace Atelier\Application;
 final class Decisions
 {
     private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress',
-        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread',
+        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread','list_tasks',
         'get_flashcard_stats','list_at_risk_flashcards','list_ai_reviews_today'];
 
     private const LABELS = [
@@ -26,6 +26,7 @@ final class Decisions
         'list_deleted_projects'=>'Lister les projets supprimés',
         'delegate_task'=>'Déléguer une mission', 'set_preference'=>'Mémoriser une préférence',
         'save_project'=>'Enregistrer un projet', 'save_lesson'=>'Enregistrer une leçon',
+        'list_tasks'=>'Lister les tâches', 'save_task'=>'Enregistrer une tâche', 'delete_task'=>'Supprimer une tâche',
         'set_slot'=>'Planifier un créneau', 'postpone_slot'=>'Reporter un créneau', 'edit_slot'=>'Modifier un créneau',
         'delete_slot'=>'Supprimer un créneau',
         'create_flashcard'=>'Créer une carte de révision', 'update_flashcard'=>'Modifier une carte de révision',

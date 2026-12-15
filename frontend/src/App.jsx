@@ -9,6 +9,7 @@ import { Agenda } from './pages/Agenda';
 import { Agents } from './pages/Agents';
 import { Home } from './pages/Home';
 import { Projects } from './pages/Projects';
+import { Revision } from './pages/Revision';
 import { Rooms } from './pages/Rooms';
 import { Settings } from './pages/Settings';
 import { Statistics } from './pages/Statistics';
@@ -21,6 +22,7 @@ const pages = {
     rooms: ['Salons', '◧', 'room', '＋ Nouveau salon'],
     telegram: ['Telegram', '↗'],
     projects: ['Projets', '▤', 'project', '＋ Nouveau projet'],
+    revision: ['Révision', '▱'],
     agenda: ['Agenda', '▦', 'slot', '＋ Créneau'],
     agents: ['Assistants', '◎', 'agent', '＋ Assistant'],
     activity: ['Activité', '≋'],
@@ -40,6 +42,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     switch (page) {
     case 'work': return Object.hasOwn(state.documents, id) ? <Work id={id} /> : <Empty>Document indisponible.</Empty>;
     case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm} />;
+    case 'revision': return <Revision key={id} state={state} initialProject={id} />;
     case 'rooms': return <Rooms state={state} id={id} composer={composer} openForm={openForm} />;
     case 'telegram': return <Telegram state={state} />;
     case 'agenda': return <Agenda state={state} openForm={openForm} />;

@@ -30,6 +30,13 @@ final class Tools
         'get_tutor_thread'=>['Lire une page du fil privé entre le tuteur et le Master pour ce salon. Utiliser next_before dans before pour lire les messages précédents.',['room_id'],['before']],
         'submit_result'=>['Remettre au Master le bilan et les références de sa mission.',['mission_id','summary'],['references']],
         'record_session'=>['Inscrire le travail réalisé, les difficultés et les pistes suivantes.',['project','summary'],['lesson','status']],
+        'create_flashcard'=>['Créer de ta propre initiative une carte de révision pour un point utile à mémoriser. Écris une question autonome et une réponse concise. Ajoute des tags et indique le projet associé s’il y en a un.',['question','answer','tags'],['project']],
+        'update_flashcard'=>['Modifier une carte par son id. Fournis les champs à modifier. Utilise project null pour détacher la carte de son projet.',['id'],['question','answer','tags','project']],
+        'delete_flashcard'=>['Supprimer une carte de ses files de révision par son id, en conservant ses données.',['id'],[]],
+        'get_flashcard_stats'=>['Consulter les notes, échéances et probabilités de rappel FSRS‑7 (de 0 à 1). Fournis id pour le détail d’une carte, avec date (AAAA-MM-JJ) pour une projection en fin de journée. Filtre par projet ou tag et utilise next_before dans before pour paginer.',[],['id','date','project','tag','before']],
+        'list_at_risk_flashcards'=>['Lister les cartes dont la probabilité de rappel est ou passera sous le seuil avant la fin de la journée dans le fuseau de l’atelier. Utilise next_before dans before pour paginer.',[],['project','tag','before']],
+        'add_flashcard_to_today'=>['Ajouter une carte existante à la sélection du jour dans Révision IA. Indique son id et une raison utile à l’utilisateur, par exemple un lien avec sa séance du jour.',['id','reason'],[]],
+        'list_ai_reviews_today'=>['Lister les cartes proposées dans Révision IA aujourd’hui, avec leur raison et leur état de révision. Utilise next_before dans before pour paginer.',[],['project','tag','before']],
         'create_agent'=>['Créer un assistant nommé avec le modèle par défaut.',['name','role'],[]],
         'delete_agent'=>['Supprimer un assistant secondaire et ses salons. Conserve les données et renvoie la date de suppression.',['id'],[]],
         'list_deleted_agents'=>['Lister les assistants supprimés avec leur identifiant, leur nom et la date de suppression.',[],[]],
@@ -51,7 +58,10 @@ final class Tools
     private const MASTER_ONLY = ['create_agent','delete_agent','delete_room','delete_project','list_deleted_agents',
         'list_deleted_rooms','list_deleted_projects','list_models','delegate_task','set_preference','save_project','save_lesson',
         'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor'];
-    private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session'];
+    private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session',
+        'create_flashcard','update_flashcard','delete_flashcard','get_flashcard_stats','list_at_risk_flashcards',
+        'add_flashcard_to_today','list_ai_reviews_today'];
+    private const NULLABLE_PROJECT_TOOLS = ['create_flashcard','update_flashcard'];
 
     public function __construct(private Program $program, private bool $telegramEnabled, private ?Catalog $catalog = null) {}
 
@@ -124,6 +134,8 @@ final class Tools
             foreach (array_merge($required,$optional) as $key) {
                 $properties[$key] = match ($key) {
                     'duration_minutes'=>['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.'],
+                    'tags'=>['type'=>'array','items'=>['type'=>'string'],'minItems'=>1,'maxItems'=>10,'description'=>'Tags thématiques courts.'],
+                    'project'=>['type'=>in_array($name,self::NULLABLE_PROJECT_TOOLS,true) ? ['string','null'] : 'string'],
                     'model_reason'=>['type'=>'string','description'=>'Justification brève destinée à l’utilisateur. Relier le choix aux besoins de la tâche, par exemple la capacité du modèle, sa fenêtre de contexte ou son coût.'],
                     default=>['type'=>'string'],
                 };
@@ -149,8 +161,9 @@ final class Tools
             throw new DomainException('Arguments manquants ou inconnus.');
         }
         foreach ($a as $k=>$v) {
-            if ($k === 'duration_minutes') {
-                continue; // Agenda validates the integer for both creation and editing.
+            if ($k === 'duration_minutes' || $k === 'tags'
+                || ($k === 'project' && $v === null && in_array($name,self::NULLABLE_PROJECT_TOOLS,true))) {
+                continue; // Agenda and Flashcards validate their non-text arguments.
             }
             $a[$k] = $k === 'description' && $v === '' && in_array($name,['set_slot','edit_slot'],true)
                 ? '' : Workspace::text($v,24000);
@@ -217,6 +230,20 @@ final class Tools
                 return $this->lesson($s,$a['project'],$a['lesson']);
             case 'get_progress':
                 return Workspace::progress($s['sessions'])[$a['project']] ?? ['sessions'=>0,'lessons'=>(object)[]];
+            case 'create_flashcard':
+                return Flashcards::create($s,$agent,$a,time());
+            case 'update_flashcard':
+                return Flashcards::update($s,$a);
+            case 'delete_flashcard':
+                return Flashcards::delete($s,$a['id'],time());
+            case 'get_flashcard_stats':
+                return Flashcards::statistics($s,$a,time());
+            case 'list_at_risk_flashcards':
+                return Flashcards::atRiskToday($s,$a,time());
+            case 'add_flashcard_to_today':
+                return Flashcards::selectForToday($s,$a['id'],$agent,$a['reason'],time());
+            case 'list_ai_reviews_today':
+                return Flashcards::aiReviewsToday($s,$a,time());
             case 'save_work':
                 $mission = Workspace::item(Workspace::activeMissions($s),$a['mission_id']);
                 if ($mission['agent'] !== $agent || $mission['status'] !== 'open') {

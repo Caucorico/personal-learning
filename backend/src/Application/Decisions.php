@@ -6,7 +6,8 @@ namespace Atelier\Application;
 final class Decisions
 {
     private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress',
-        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread'];
+        'search_memory','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread',
+        'get_flashcard_stats','list_at_risk_flashcards','list_ai_reviews_today'];
 
     private const LABELS = [
         'get_context'=>'Consulter le contexte', 'get_usage'=>'Consulter le budget',
@@ -27,6 +28,10 @@ final class Decisions
         'save_project'=>'Enregistrer un projet', 'save_lesson'=>'Enregistrer une leçon',
         'set_slot'=>'Planifier un créneau', 'postpone_slot'=>'Reporter un créneau', 'edit_slot'=>'Modifier un créneau',
         'delete_slot'=>'Supprimer un créneau',
+        'create_flashcard'=>'Créer une carte de révision', 'update_flashcard'=>'Modifier une carte de révision',
+        'delete_flashcard'=>'Supprimer une carte de révision', 'get_flashcard_stats'=>'Consulter les résultats de révision',
+        'list_at_risk_flashcards'=>'Lister les cartes à risque d’oubli',
+        'add_flashcard_to_today'=>'Ajouter une carte à Révision IA', 'list_ai_reviews_today'=>'Consulter la sélection IA du jour',
         'no_action'=>'Ne rien faire', 'finish'=>'Terminer après une demande d’action',
         'multiple'=>'Plusieurs décisions au même tour', 'unknown'=>'Décision non identifiée',
     ];

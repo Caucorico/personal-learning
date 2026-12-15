@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure\Symfony\Http;
 
-use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, Workspace};
+use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, Flashcards, Workspace};
 use Atelier\Port\{Program, StateStore};
 use DomainException;
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
@@ -37,6 +37,15 @@ final class ApiController
         }
 
         return new JsonResponse(Agenda::week($this->store->read()['agenda'], $start));
+    }
+
+    #[Route('/flashcards', name: 'flashcards')]
+    public function flashcards(): JsonResponse
+    {
+        return new JsonResponse([
+            'cards' => Flashcards::deck($this->store->read(), time()),
+            'target_retention' => Flashcards::TARGET_RETENTION,
+        ]);
     }
 
     #[Route('/events', name: 'events')]

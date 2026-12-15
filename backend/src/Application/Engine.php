@@ -291,6 +291,11 @@ final class Engine
             default => 'Accompagne l’utilisateur dans son apprentissage. Utilise message_master pour écrire au Master en privé en indiquant le salon concerné.'
                 .' Si le contexte contient une mission à terminer, tu peux en remettre le bilan avec submit_result.',
         };
+        if (empty($assistant['mission_agent'])) {
+            $role .= ' Après une leçon ou un échange d’apprentissage, si un point mérite d’être mémorisé, crée de ta propre initiative une carte avec create_flashcard. Rattache-la au projet quand il est connu.';
+            $role .= ' Quand une carte mérite d’être revue aujourd’hui pour une séance ou un objectif de l’utilisateur, ajoute-la à Révision IA avec add_flashcard_to_today et explique pourquoi.'
+                .' Consulte list_ai_reviews_today pour voir la sélection existante et list_at_risk_flashcards pour repérer les cartes à risque.';
+        }
         if ($privateThread) {
             $replyTool = $agent === 'master' ? 'message_tutor' : 'message_master';
             $role .= ' Tu traites un message privé entre le Master et le tuteur. Pour répondre, utilise '.$replyTool
@@ -402,7 +407,8 @@ final class Engine
         }
         $budget = Budget::summary($s,$agent);
         return ['trigger'=>$job['kind'],'now'=>date(DATE_ATOM),'agent_id'=>$agent,'channel'=>$job['origin'] ?? null,'room_id'=>$room,
-            'mission_id'=>$job['mission'],'mission'=>$mission,'profile'=>$s['profile'],'message'=>$job['text'],
+            'room_project'=>$rooms[$room]['project'] ?? null,'mission_id'=>$job['mission'],'mission'=>$mission,
+            'profile'=>$s['profile'],'message'=>$job['text'],
             'recent_messages'=>$useRoomHistory ? array_values($recent) : array_slice(array_values($recent),-10),
             'projects'=>array_map(static fn($p)=>$p['title'],Workspace::active($s['projects'])),
             'assistants'=>$agent === 'master' ? Workspace::assistants($s) : [],'agenda'=>array_slice(Agenda::withProposals($s),0,24),

@@ -67,6 +67,7 @@ function Project({ state, id, openForm }) {
             <div className="toolbar spaced">
                 <button type="button" className="secondary" onClick={() => openForm('project', id)}>Modifier</button>
                 <button type="button" onClick={() => openForm('session', id)}>Consigner une séance</button>
+                <a className="button secondary" href={'#revision/' + id}>Réviser les cartes</a>
                 <button type="button" className="secondary danger" onClick={() => openForm('delete_project', id)}>Supprimer</button>
             </div>
         </Panel>

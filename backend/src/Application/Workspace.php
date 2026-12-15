@@ -14,7 +14,7 @@ final class Workspace
             'agents'=>['master'=>['name'=>'Master','role'=>'Coordonner les projets de l’utilisateur.','model'=>'local']],
             'rooms'=>['general'=>['name'=>'Général','agent'=>'master','project'=>null]],
             'projects'=>['electronique'=>['title'=>'Électronique · Advent of Code','goal'=>'Construire un circuit dédié à Advent of Code.','curriculum'=>'source','notes'=>'']],
-            'sessions'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
+            'sessions'=>[], 'flashcards'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
             'contexts'=>[], 'room_contexts'=>[], 'lastWake'=>null, 'telegramOffset'=>0, 'outbox'=>[],
         ];
     }

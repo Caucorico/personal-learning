@@ -245,6 +245,8 @@ final class ConsoleView
             return $this->tools->run($s,'master',self::ACTION_TOOLS[$action],$a);
         }
         switch ($action) {
+            case 'review_flashcard':
+                return Flashcards::review($s,$a,time());
             case 'message':
                 $room = (string)($a['room'] ?? '');
                 Workspace::activeItem($s['rooms'],$room);

@@ -1,0 +1,112 @@
+.revision-tabs {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+
+.revision-tabs button[aria-selected="true"] {
+  border-color:var(--green);
+  background:var(--green);
+  color:white;
+}
+
+.revision-tabs button span {
+  background:var(--accent);
+  border-radius:1rem;
+  padding:0 .45rem;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+
+.revision-reason {
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+
+.revision-filters, .revision-labels {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:.5rem 1rem;
+}
+
+.revision-filters label {
+  flex:0 1 16rem;
+  min-width:0;
+}
+
+.revision-filters select {
+  max-width:100%;
+}
+
+.revision-card {
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:clamp(1rem, 3vw, 2rem);
+}
+
+.revision-question {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font-size:clamp(1.2rem, 2.8vw, 1.65rem);
+  margin:1rem 0;
+}
+
+.revision-answer {
+  border-top:1px solid var(--line);
+  padding-top:1rem;
+  margin-bottom:1rem;
+}
+
+.revision-answer h4 {
+  margin:0;
+}
+
+.revision-answer p {
+  overflow-wrap:anywhere;
+}
+
+.revision-grade {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+
+.revision-grade button {
+  flex:1 1 7rem;
+}
+
+.revision-notice {
+  color:var(--muted);
+  margin-bottom:0;
+}
+
+.revision-notice:empty {
+  margin:0;
+}
+
+.revision-result summary {
+  overflow-wrap:anywhere;
+}
+
+.revision-ratings {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.5rem 1rem;
+}
+
+.revision-ratings div {
+  background:var(--paper);
+  border-radius:8px;
+  padding:.4rem .8rem;
+}
+
+.revision-ratings dt {
+  color:var(--muted);
+}
+
+.revision-ratings dd {
+  font-weight:650;
+  margin:0;
+}

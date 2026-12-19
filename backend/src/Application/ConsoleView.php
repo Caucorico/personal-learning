@@ -61,7 +61,7 @@ final class ConsoleView
             $deliveries[$id][$part['status']] = true;
         }
         $messages = [];
-        $published = array_filter($s['messages'], static fn($m)=>$m['channel'] === 'telegram');
+        $published = Workspace::telegramMessages($s);
         foreach (self::withResponseErrors($s,$published) as $id=>$message) {
             $messages[] = ['at'=>$message['at'],'author'=>$message['author'],'text'=>$message['text'],
                 'delivery'=>array_keys($deliveries[$id] ?? [])] + array_intersect_key($message,['response_error'=>true]);

@@ -128,7 +128,8 @@ final class Engine
         $onFlashcard = isset($job['flashcard_id']);
         $room = $onTelegram ? null : $job['room'];
         $privateThread = isset($job['tutor_room']);
-        $useRoomHistory = ($room !== null || $privateThread) && $agent !== 'master';
+        $useConversationHistory = !$onFlashcard && ($agent === 'master' || $room !== null || $privateThread);
+        $historyTool = $onTelegram ? 'get_telegram_history' : 'get_room_history';
         $history = $completedTools = [];
         $activeModel = null;
         $published = false;
@@ -144,17 +145,18 @@ final class Engine
             $adapter = ($this->resolve)($cfg['provider'], $cfg['connection_id'] ?? null);
             $assistant = $s['agents'][$agent];
             $missionAgent = !empty($assistant['mission_agent']);
-            $system = self::instructions($agent,$assistant,$useRoomHistory,$privateThread,$onFlashcard);
             $available = $this->availableTools($agent,$missionAgent,$onTelegram,$privateThread,$onFlashcard);
             $definitions = array_values($available);
+            $system = self::instructions($agent,$assistant,
+                $useConversationHistory && isset($available[$historyTool]) ? $historyTool : null,$privateThread,$onFlashcard);
             if ($modelId !== $activeModel) {
-                $context = $this->context($s,$job,$useRoomHistory);
+                $context = $this->context($s,$job,$useConversationHistory);
                 $context['outils_déjà_exécutés'] = $completedTools;
-                $history = [['role'=>'user','content'=>$useRoomHistory ? '' : self::json($context)]];
+                $history = [['role'=>'user','content'=>$useConversationHistory ? '' : self::json($context)]];
                 $activeModel = $modelId;
             }
-            if ($useRoomHistory) {
-                $history = self::fitRoomHistory($context,$system,$history,$definitions,$cfg);
+            if ($useConversationHistory) {
+                $history = self::fitConversationHistory($context,$system,$history,$definitions,$cfg);
             }
             $measurement = self::measure($modelId,$cfg,$system,$history,$definitions) + ['at'=>date(DATE_ATOM),'job'=>$id];
             $usageId = $this->store->change(static function (&$s) use ($agent,$modelId,$cfg,$measurement,$id,$round,$job,$room) {
@@ -291,20 +293,17 @@ final class Engine
             return $last;
         }
 
-        $useRoomHistory = $agent !== 'master';
-        $definitions = array_values($this->availableTools($agent,!empty($assistant['mission_agent']),false,false));
-        $system = self::instructions($agent,$assistant,$useRoomHistory,false);
+        $available = $this->availableTools($agent,!empty($assistant['mission_agent']),false,false);
+        $definitions = array_values($available);
+        $system = self::instructions($agent,$assistant,isset($available['get_room_history']) ? 'get_room_history' : null,false);
         $context = $this->context($s, ['agent'=>$agent,'room'=>$roomId,'mission'=>$room['mission'] ?? null,
-            'origin'=>'web','kind'=>'user','text'=>''], $useRoomHistory);
+            'origin'=>'web','kind'=>'user','text'=>''], true);
         $context['outils_déjà_exécutés'] = [];
-        $history = [['role'=>'user','content'=>$useRoomHistory ? '' : self::json($context)]];
-        if ($useRoomHistory) {
-            $history = self::fitRoomHistory($context,$system,$history,$definitions,$cfg);
-        }
+        $history = self::fitConversationHistory($context,$system,[['role'=>'user','content'=>'']],$definitions,$cfg);
         return self::measure($model,$cfg,$system,$history,$definitions) + ['preview'=>true];
     }
 
-    private static function instructions(string $agent, array $assistant, bool $useRoomHistory, bool $privateThread, bool $onFlashcard = false): string
+    private static function instructions(string $agent, array $assistant, ?string $historyTool, bool $privateThread, bool $onFlashcard = false): string
     {
         if ($onFlashcard) {
             return $assistant['role']."\n".'Tu réponds à un commentaire dans le fil de la carte flashcard. '
@@ -334,9 +333,11 @@ final class Engine
             $role .= ' Tu traites un message privé entre le Master et le tuteur. Pour répondre, utilise '.$replyTool
                 .' avec le room_id de tutor_thread. Tu peux terminer si le message ne demande pas de réponse.';
         }
-        if ($useRoomHistory) {
-            $role .= ' Si room_history_omitted indique des messages plus anciens, tu peux les lire avec get_room_history.'
-                .' Donne comme before l’identifiant du premier message de recent_messages, puis suis next_before.';
+        if ($historyTool !== null) {
+            $role .= ' Si room_history_omitted indique des messages plus anciens, tu peux les lire avec '.$historyTool.'.'
+                .($historyTool === 'get_room_history' ? ' Indique le room_id du salon attribué que tu veux consulter.' : '')
+                .' Utilise comme before l’identifiant du plus ancien message de cette conversation dans recent_messages,'
+                .' ou omets before si aucun de ses messages ne figure dans le contexte. Suis ensuite next_before.';
         }
         return $assistant['role']."\n".$role
             .($privateThread ? '' : ' Une réponse directe suit le canal du message reçu.')
@@ -345,7 +346,7 @@ final class Engine
 
     private function availableTools(string $agent, bool $missionAgent, bool $onTelegram, bool $privateThread, bool $onFlashcard = false): array
     {
-        $available = $this->tools->definitions($agent,$missionAgent);
+        $available = $this->tools->definitions($agent,$missionAgent,$onTelegram);
         if ($onFlashcard) {
             return array_intersect_key($available,array_flip(['get_context','get_project','get_lesson','get_flashcard_stats',
                 'search_web','update_flashcard','delete_flashcard']));
@@ -359,7 +360,7 @@ final class Engine
         return $available;
     }
 
-    private static function fitRoomHistory(array $context, string $system, array $history, array $definitions, array $cfg): array
+    private static function fitConversationHistory(array $context, string $system, array $history, array $definitions, array $cfg): array
     {
         $messages = $context['recent_messages'];
         $context['recent_messages'] = [];
@@ -397,24 +398,23 @@ final class Engine
         }
     }
 
-    private function context(array $s, array $job, bool $useRoomHistory): array
+    private function context(array $s, array $job, bool $useConversationHistory): array
     {
         $agent = $job['agent'];
         if (isset($job['flashcard_id'])) {
             return ['trigger'=>$job['kind'],'agent_id'=>$agent,'channel'=>$job['origin'],'message'=>$job['text']]
                 + FlashcardDiscussion::context($s,$job);
         }
-        $room = $job['room'] ?? ($agent !== 'master' ? ($job['tutor_room'] ?? null) : null);
-        $rooms = Workspace::active($s['rooms']);
         $onTelegram = ($job['origin'] ?? null) === 'telegram';
-        $recent = $room !== null && !$onTelegram ? Workspace::roomMessages($s,$room)
-            : array_filter($s['messages'], static function ($m) use ($onTelegram,$rooms,$agent) {
-            if ($onTelegram || $m['channel'] === 'telegram') {
-                return $onTelegram && $m['channel'] === 'telegram';
-            }
-            return ($rooms[$m['room']]['agent'] ?? '') === $agent;
-        });
-        if ($useRoomHistory) {
+        $room = $onTelegram ? null : ($job['room'] ?? ($agent !== 'master' ? ($job['tutor_room'] ?? null) : null));
+        $rooms = Workspace::active($s['rooms']);
+        $recent = match (true) {
+            $onTelegram => Workspace::telegramMessages($s),
+            $room !== null => Workspace::roomMessages($s,$room),
+            default => array_filter($s['messages'], static fn($m) =>
+                $m['channel'] === 'web' && ($rooms[$m['room']]['agent'] ?? '') === $agent),
+        };
+        if ($useConversationHistory) {
             foreach ($recent as $messageId=>&$message) {
                 $message['id'] = (string) $messageId;
             }
@@ -450,7 +450,7 @@ final class Engine
         return ['trigger'=>$job['kind'],'now'=>date(DATE_ATOM),'agent_id'=>$agent,'channel'=>$job['origin'] ?? null,'room_id'=>$room,
             'room_project'=>$rooms[$room]['project'] ?? null,'mission_id'=>$job['mission'],'mission'=>$mission,
             'profile'=>$s['profile'],'message'=>$job['text'],
-            'recent_messages'=>$useRoomHistory ? array_values($recent) : array_slice(array_values($recent),-10),
+            'recent_messages'=>$useConversationHistory ? array_values($recent) : array_slice(array_values($recent),-10),
             'projects'=>array_map(static fn($p)=>$p['title'],Workspace::active($s['projects'])),
             'assistants'=>$agent === 'master' ? Workspace::assistants($s) : [],'agenda'=>array_slice(Agenda::withProposals($s),0,24),
             'recent_sessions'=>array_slice(array_values($sessions),-4),

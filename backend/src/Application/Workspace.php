@@ -85,6 +85,11 @@ final class Workspace
             $message['channel'] === 'web' && $message['room'] === $room);
     }
 
+    public static function telegramMessages(array $s): array
+    {
+        return array_filter($s['messages'], static fn(array $message): bool => $message['channel'] === 'telegram');
+    }
+
     public static function restoreMessageChannels(array &$s): void
     {
         $last = array_key_last($s['messages']);

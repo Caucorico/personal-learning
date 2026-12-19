@@ -5,13 +5,14 @@ namespace Atelier\Application;
 
 final class Decisions
 {
-    private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_project','get_lesson','get_progress',
+    private const READ_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','get_room_history','get_telegram_history','get_project','get_lesson','get_progress',
         'search_memory','search_web','read_work','list_deleted_projects','list_deleted_rooms','list_deleted_agents','get_tutor_thread','list_tasks',
         'get_flashcard_stats','list_at_risk_flashcards','list_ai_reviews_today'];
 
     private const LABELS = [
         'get_context'=>'Consulter le contexte', 'get_usage'=>'Consulter le budget',
         'get_schedule'=>'Consulter l’agenda', 'list_rooms'=>'Lister les salons',
+        'get_room_history'=>'Lire l’historique du salon', 'get_telegram_history'=>'Lire l’historique Telegram',
         'get_project'=>'Consulter un projet', 'get_lesson'=>'Lire une leçon',
         'get_progress'=>'Consulter la progression', 'search_memory'=>'Chercher dans la mémoire', 'search_web'=>'Rechercher sur le Web',
         'read_work'=>'Lire un document', 'save_work'=>'Enregistrer un document',

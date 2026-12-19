@@ -129,12 +129,19 @@ it('diffère la prochaine tentative lorsque Telegram impose une limite', functio
 });
 
 it('sépare les historiques et renvoie la réponse directe sur son canal', function () {
+    $previous = array_map(static fn (int $i) => "Historique Telegram $i", range(1,21));
+    $this->app->store->change(static function (&$state) use ($previous) {
+        foreach ($previous as $text) {
+            Workspace::message($state, null, 'master', $text);
+        }
+    });
     $this->incoming = [telegramUpdate(7, 111, 'Ma réponse')];
     $this->telegram->tick();
     $this->app->store->change(static fn (&$state) => Workspace::message($state, 'general', 'user', 'Question du salon'));
     $model = new class implements Model {
         public array $contexts = [];
         public array $tools = [];
+        public array $results = [];
 
         public function respond(array $config, string $system, array $history, array $tools, ?Closure $trace = null): array
         {
@@ -145,15 +152,20 @@ it('sépare les historiques et renvoie la réponse directe sur son canal', funct
             $call = $channel === 'telegram'
                 ? ['name' => 'post_to_room', 'args' => ['room_id' => 'general', 'text' => 'Publication croisée interdite']]
                 : ['name' => 'send_message', 'args' => ['text' => 'Envoi Telegram demandé sur le web']];
+            $calls = [['id' => 'test'] + $call];
+            if ($channel === 'telegram') {
+                $calls[] = ['id' => 'telegram-history', 'name' => 'get_telegram_history', 'args' => []];
+            }
 
             return [
                 'text' => 'Réponse directe '.$channel, 'counts' => ['input' => 0, 'output' => 0], 'items' => [],
-                'calls' => count($history) === 1 ? [['id' => 'test'] + $call] : [],
+                'calls' => count($history) === 1 ? $calls : [],
             ];
         }
 
         public function result(string $callId, string $output): array
         {
+            $this->results[$callId] = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
             return ['id' => $callId, 'output' => $output];
         }
     };
@@ -171,9 +183,13 @@ it('sépare les historiques et renvoie la réponse directe sur son canal', funct
     expect($web)->not->toContain('Publication croisée interdite');
     expect($chat)->toContain('Réponse directe telegram')->not->toContain('Question du salon');
     expect($model->contexts['telegram']['room_id'])->toBeNull();
-    expect($model->tools['telegram'])->not->toContain('post_to_room');
-    expect(array_column($model->contexts['telegram']['recent_messages'], 'text'))->not->toContain('Question du salon');
+    expect($model->tools['telegram'])->toContain('get_telegram_history')->not->toContain('post_to_room','get_room_history');
+    expect($model->tools['web'])->not->toContain('get_telegram_history');
+    expect(array_column($model->contexts['telegram']['recent_messages'], 'text'))->toBe([...$previous, 'Ma réponse']);
     expect(array_column($model->contexts['web']['recent_messages'], 'text'))->not->toContain('Ma réponse');
+    $page = $model->results['telegram-history'];
+    expect(array_column($page['messages'], 'text'))->toBe([...array_slice($previous, -19), 'Ma réponse']);
+    expect($page['next_before'])->toBe($page['messages'][0]['id']);
 });
 
 it('reclasse les anciens échanges sans confondre deux textes identiques', function () {

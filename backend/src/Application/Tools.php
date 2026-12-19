@@ -18,6 +18,7 @@ final class Tools
         'get_schedule'=>['Lire les occurrences des deux prochaines semaines avec leur début, leur durée en minutes, leur fin et, dans project, l’identifiant du projet associé si renseigné.',[],[]],
         'list_rooms'=>['Lire les salons disponibles.',[],[]],
         'get_room_history'=>['Lire une page de l’historique d’un salon qui t’est attribué. Fournir dans before un identifiant de message pour remonter plus loin. La réponse indique le prochain curseur next_before.', ['room_id'],['before']],
+        'get_telegram_history'=>['Lire une page de la conversation Telegram. Utiliser before pour lire les messages antérieurs à cet identifiant. La réponse indique le prochain curseur next_before.',[],['before']],
         'get_project'=>['Lire un projet, ses notes, ses leçons et ses dernières séances.',['project'],[]],
         'get_lesson'=>['Lire le contenu et les consignes spécifiques de la leçon.',['project','lesson'],[]],
         'get_progress'=>['Lire les états des leçons et le dernier bilan du projet.',['project'],[]],
@@ -65,7 +66,7 @@ final class Tools
     private const MASTER_ONLY = ['create_agent','delete_agent','delete_room','delete_project','list_deleted_agents',
         'list_deleted_rooms','list_deleted_projects','list_models','delegate_task','set_preference','save_project','save_lesson',
         'list_tasks','save_task','delete_task',
-        'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor'];
+        'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor','get_telegram_history'];
     private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session',
         'create_flashcard','update_flashcard','delete_flashcard','get_flashcard_stats','list_at_risk_flashcards',
         'add_flashcard_to_today','list_ai_reviews_today','save_flashcard_chain','delete_flashcard_chain'];
@@ -110,7 +111,8 @@ final class Tools
                 if ($searchResults !== null) {
                     Workspace::activeItem($s['agents'],$agent);
                 }
-                $value = $searchResults ?? $this->run($s,$agent,$name,$arguments);
+                $onTelegram = ($s['jobs'][$context['job'] ?? '']['origin'] ?? null) === 'telegram';
+                $value = $searchResults ?? $this->run($s,$agent,$name,$arguments,$onTelegram);
                 $record($s,$value);
                 return $value;
             });
@@ -141,22 +143,23 @@ final class Tools
         }
     }
 
-    private function allows(string $agent, bool $missionAgent, string $name): bool
+    private function allows(string $agent, bool $missionAgent, string $name, bool $onTelegram): bool
     {
         return isset(self::DEFINITIONS[$name])
             && ($agent === 'master' || !in_array($name,self::MASTER_ONLY,true))
             && ($name !== 'send_message' || $this->telegramEnabled)
+            && ($name !== 'get_telegram_history' || $onTelegram)
             && ($name !== 'search_web' || $this->webSearch !== null)
             && ($name !== 'message_agent' || $agent === 'master' || $missionAgent)
             && ($name !== 'message_master' || $agent !== 'master')
             && (!$missionAgent || !in_array($name,self::UNAVAILABLE_IN_MISSIONS,true));
     }
 
-    public function definitions(string $agent, bool $missionAgent = false): array
+    public function definitions(string $agent, bool $missionAgent = false, bool $onTelegram = false): array
     {
         $tools = [];
         foreach (self::DEFINITIONS as $name=>[$description,$required,$optional]) {
-            if (!$this->allows($agent,$missionAgent,$name)) {
+            if (!$this->allows($agent,$missionAgent,$name,$onTelegram)) {
                 continue;
             }
             $properties = [];
@@ -180,10 +183,10 @@ final class Tools
         return $tools;
     }
 
-    public function run(array &$s, string $agent, string $name, array $a): mixed
+    public function run(array &$s, string $agent, string $name, array $a, bool $onTelegram = false): mixed
     {
         $actor = Workspace::activeItem($s['agents'],$agent);
-        if (!$this->allows($agent,!empty($actor['mission_agent']),$name)) {
+        if (!$this->allows($agent,!empty($actor['mission_agent']),$name,$onTelegram)) {
             throw new DomainException('Outil indisponible.');
         }
         [, $required, $optional] = self::DEFINITIONS[$name];
@@ -231,6 +234,8 @@ final class Tools
                     throw new DomainException('Ce salon appartient à un autre assistant.');
                 }
                 return $this->messagePage(Workspace::roomMessages($s, $a['room_id']), $a['before'] ?? null);
+            case 'get_telegram_history':
+                return $this->messagePage(Workspace::telegramMessages($s), $a['before'] ?? null);
             case 'get_tutor_thread':
                 $this->tutorForRoom($s,$agent,$a['room_id']);
                 return $this->messagePage($s['tutor_threads'][$a['room_id']] ?? [], $a['before'] ?? null);

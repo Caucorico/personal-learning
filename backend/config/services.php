@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use Atelier\Application\{Catalog, ConsoleView, Engine, Tools, Workspace};
-use Atelier\Infrastructure\{Curriculum, JsonStore, ModelDiscovery, ModelFactory, ModelRegistry, Telegram, WebUsers};
+use Atelier\Infrastructure\{Curriculum, JsonStore, ModelDiscovery, ModelFactory, ModelRegistry, Searxng, Telegram, WebUsers};
 use Atelier\Infrastructure\Symfony\{AppSecret, ToolsFactory};
 use Atelier\Infrastructure\Symfony\Console\{CreateUserCommand, ImportModelCatalogCommand, VerifyCommand, WakeCommand, WorkCommand};
 use Atelier\Infrastructure\Symfony\Http\{ApiController, AuthController, BrowserController, BrowserSession, HttpSubscriber, McpController, ModelController};
@@ -38,6 +38,7 @@ return static function (ContainerConfigurator $container): void {
         ->set('env(ATELIER_DB_PASSWORD)', '')
         ->set('atelier.default_catalog', '[]')
         ->set('env(MCP_TOKEN)', '')
+        ->set('env(SEARXNG_URL)', '')
         ->set('env(TELEGRAM_BOT_TOKEN)', '')
         ->set('env(TELEGRAM_CHAT_ID)', '')
         ->set('env(OPENAI_API_KEY)', '')
@@ -57,13 +58,14 @@ return static function (ContainerConfigurator $container): void {
     $services->set(Telegram::class)
         ->arg('$token', env('TELEGRAM_BOT_TOKEN'))
         ->arg('$chat', env('TELEGRAM_CHAT_ID'));
+    $services->set(Searxng::class)->arg('$url', env('SEARXNG_URL'));
     $services->set(ModelRegistry::class)->args([env('ATELIER_DB_DSN'), env('ATELIER_DB_USER'), env('ATELIER_DB_PASSWORD'),
         '%env(atelier_secret:APP_SECRET)%']);
     $services->set(Catalog::class)->arg('$storedModels', inline_service(Closure::class)
         ->factory([Closure::class, 'fromCallable'])->args([[service(ModelRegistry::class), 'models']]));
     $services->set(Tools::class)
         ->factory([ToolsFactory::class, 'create'])
-        ->args([service(Program::class), service(Telegram::class), service(Catalog::class)]);
+        ->args([service(Program::class), service(Telegram::class), service(Catalog::class), service(Searxng::class)]);
     $services->set(ConsoleView::class);
     $services->set(ModelFactory::class);
     $services->set(ModelDiscovery::class);

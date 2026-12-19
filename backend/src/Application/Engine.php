@@ -348,7 +348,7 @@ final class Engine
         $available = $this->tools->definitions($agent,$missionAgent);
         if ($onFlashcard) {
             return array_intersect_key($available,array_flip(['get_context','get_project','get_lesson','get_flashcard_stats',
-                'update_flashcard','delete_flashcard']));
+                'search_web','update_flashcard','delete_flashcard']));
         }
         if ($onTelegram) {
             unset($available['post_to_room'], $available['get_room_history']);

@@ -4,7 +4,7 @@ Application personnelle sous Docker, avec une interface React dans `frontend/` e
 
 ## Premier lancement
 
-Depuis ce dossier, Docker Compose démarre PostgreSQL, applique les migrations Doctrine et lance l’interface, le worker et le cron.
+Depuis ce dossier, Docker Compose démarre PostgreSQL et SearXNG, applique les migrations Doctrine et lance l’interface, le worker et le cron.
 
 ```sh
 docker compose up -d --build
@@ -83,6 +83,10 @@ Le Master peut choisir une durée entière en minutes avec `duration_minutes` da
 Avec les droits du Master, `delete_project`, `delete_room` et `delete_agent` prennent un `id` et renvoient sa date de suppression dans `deleted_at`. Les outils `list_deleted_projects`, `list_deleted_rooms` et `list_deleted_agents` renvoient les identifiants, les titres ou noms, et les dates de suppression au format ISO 8601. La clé MCP d’un assistant secondaire cesse de fonctionner dès sa suppression.
 
 Tu peux aussi générer une clé dans **Assistants → Clé MCP** pour donner au client les droits de l’agent choisi. Régénérer cette clé remplace la précédente pour cet agent. Le serveur propose `initialize`, `ping`, `tools/list` et `tools/call` en JSON-RPC sur HTTP sans état. Il négocie notamment la révision `2025-11-25`. [Transport MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+**Recherche Web.** Le Master, les assistants et les missions déléguées peuvent utiliser `search_web` avec un modèle compatible avec les appels d’outils. Les clients MCP authentifiés retrouvent cet outil dans `tools/list` sur `/mcp`. Passe une `query` et, facultativement, un code `language` comme `fr` ou `en`. La réponse contient jusqu’à cinq titres, liens et extraits. Le champ `partial` indique qu’au moins un moteur de recherche n’a pas répondu normalement. SearXNG transmet les mots-clés aux moteurs de recherche et reste accessible sur le réseau Docker de l’Atelier. [API SearXNG](https://docs.searxng.org/dev/search_api.html)
+
+Compose utilise `http://searxng:8080` par défaut. Tu peux définir `SEARXNG_URL` avec l’adresse d’une autre instance dont le format `json` est activé, ou avec une valeur vide pour désactiver l’outil.
 
 Le Master et les assistants peuvent créer, modifier et supprimer des cartes avec `create_flashcard`, `update_flashcard` et `delete_flashcard`. Chaque carte a une question, une réponse, des tags et un projet facultatif. Passe `project: null` à `update_flashcard` pour détacher une carte de son projet. Pour la transmettre à un autre assistant, renseigne `agent` avec son identifiant dans `get_context`. Les prochains commentaires lui seront adressés.
 

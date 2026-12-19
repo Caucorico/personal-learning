@@ -16,6 +16,7 @@ x-app: &app
     APP_SECRET: ${APP_SECRET:-}
     APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Paris}
     MCP_TOKEN: ${MCP_TOKEN:-}
+    SEARXNG_URL: ${SEARXNG_URL-http://searxng:8080}
     TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
   volumes:
@@ -41,6 +42,26 @@ services:
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     command: ["php", "-S", "0.0.0.0:8080", "-t", "public", "public/index.php"]
+  searxng:
+    image: ghcr.io/searxng/searxng:2026.12.18-d370bd309
+    restart: unless-stopped
+    environment:
+      SEARXNG_SETTINGS_PATH: /etc/atelier-searxng/settings.yml
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64)"
+        exec /usr/local/searxng/entrypoint.sh
+    volumes:
+      - ./searxng/settings.yml:/etc/atelier-searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
   migrate:
     <<: *app-image
     environment:
@@ -89,6 +110,7 @@ services:
 volumes:
   atelier-data: {}
   atelier-users: {}
+  searxng-cache: {}
 networks:
   auth-db:
     internal: true

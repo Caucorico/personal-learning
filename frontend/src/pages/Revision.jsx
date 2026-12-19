@@ -14,8 +14,8 @@ const displayPercent = new Intl.NumberFormat('fr-FR', { style: 'percent' });
 
 export function Revision({ state, initialProject, openForm, drafts }) {
     const [queue, setQueue] = useState('algorithm');
-    const [project, setProject] = useState(initialProject || '');
-    const [tag, setTag] = useState('');
+    const [projectIds, setProjectIds] = useState(() => initialProject ? [initialProject] : []);
+    const [tagIds, setTagIds] = useState([]);
     const [revision, setRevision] = useState(0);
     const [savedReviews, setSavedReviews] = useState({});
     const [session, setSession] = useState(false);
@@ -66,11 +66,14 @@ export function Revision({ state, initialProject, openForm, drafts }) {
     const independent = cards.filter(card => !chainedIds.has(card.id));
     const units = [...independent.map(card => ({ ...card, cards: [card] })), ...chains]
         .sort((a, b) => a.due_at.localeCompare(b.due_at));
+    const projects = [[withoutProject, 'Sans projet'], ...Object.entries(state.projects).map(([id, project]) => [id, project.title])];
     const tags = [...new Set(cards.flatMap(card => card.tags))].sort((a, b) => a.localeCompare(b, 'fr'));
-    const selectedTag = tags.includes(tag) ? tag : '';
-    const filtered = units.filter(unit => unit.cards.some(card => (!project || (card.project ?? withoutProject) === project)
-        && (!selectedTag || card.tags.includes(selectedTag))));
-    const selectedByAI = filtered.filter(unit => unit.ai_review)
+    const selectedProjects = projectIds.filter(id => id === withoutProject || Object.hasOwn(state.projects, id));
+    const selectedTags = tagIds.filter(tag => tags.includes(tag));
+    const filtered = units.filter(unit => unit.cards.some(card =>
+        (!selectedProjects.length || selectedProjects.includes(card.project ?? withoutProject))
+        && (!selectedTags.length || card.tags.some(tag => selectedTags.includes(tag)))));
+    const selectedByAI = units.filter(unit => unit.ai_review)
         .sort((a, b) => a.ai_review.added_at.localeCompare(b.ai_review.added_at));
     const pending = {
         algorithm: filtered.filter(card => card.due),
@@ -86,7 +89,7 @@ export function Revision({ state, initialProject, openForm, drafts }) {
     });
     let empty = 'Les cartes créées par le Master et les assistants apparaîtront ici.';
     if (queue === 'ai') {
-        empty = selectedByAI.length ? 'La sélection IA du jour est terminée.' : 'Aucune carte sélectionnée par l’IA pour ces filtres aujourd’hui.';
+        empty = selectedByAI.length ? 'La sélection IA du jour est terminée.' : 'Aucune carte sélectionnée par l’IA aujourd’hui.';
     } else if (shown.length) {
         empty = `Prochaine carte à réviser le ${formatDate(state, shown[0].due_at)}.`;
     } else if (cards.length) {
@@ -114,25 +117,16 @@ export function Revision({ state, initialProject, openForm, drafts }) {
                 {label}<span aria-hidden="true">{pending[id].length}</span>
             </button>)}
         </div>
-        {cards.length > 0 && <div className="revision-filters">
-            <label>Projet
-                <select value={project} onChange={event => setProject(event.target.value)}>
-                    <option value="">Tous les projets</option>
-                    <option value={withoutProject}>Sans projet</option>
-                    {Object.entries(state.projects).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}
-                </select>
-            </label>
-            <label>Tag
-                <select value={selectedTag} onChange={event => setTag(event.target.value)}>
-                    <option value="">Tous les tags</option>
-                    {tags.map(item => <option key={item} value={item}>{item}</option>)}
-                </select>
-            </label>
-        </div>}
         {error && <Pending error={error} />}
         {Object.keys(queues).map(id => <div key={id} id={'revision-view-' + id} role="tabpanel"
             aria-labelledby={'revision-tab-' + id} hidden={id !== queue} className={id === queue ? 'stack' : undefined}>
             {id === queue && <>
+                {queue === 'algorithm' && cards.length > 0 && <div className="revision-filters">
+                    <RevisionFilter label="Projets" resetLabel="Tous les projets" options={projects}
+                        selected={selectedProjects} onChange={setProjectIds} />
+                    <RevisionFilter label="Tags" resetLabel="Tous les tags" options={tags.map(tag => [tag, tag])}
+                        selected={selectedTags} onChange={setTagIds} />
+                </div>}
                 <div className="panel revision-start">
                     {count ? <>
                         <p>{count} {pending[queue].some(unit => unit.card_ids)
@@ -165,6 +159,28 @@ export function Revision({ state, initialProject, openForm, drafts }) {
             onClose={closeSession} onReviewed={recordReview} refreshCards={refreshCards}
             drafts={drafts} requests={commentRequests.current} />}
     </div>;
+}
+
+function RevisionFilter({ label, resetLabel, options, selected, onChange }) {
+    const description = selected.length === 1 ? options.find(([id]) => id === selected[0])[1]
+        : selected.length ? `${selected.length} sélectionnés` : 'Sans filtre';
+
+    return <details className="revision-filter">
+        <summary><strong>{label}</strong> <span className="muted">{description}</span></summary>
+        <div className="revision-filter-options" role="group" aria-label={label}>
+            <div className="revision-filter-list">
+                {options.map(([id, title]) => <label key={id}>
+                    <input type="checkbox" checked={selected.includes(id)} onChange={event => {
+                        onChange(event.target.checked ? [...selected, id] : selected.filter(item => item !== id));
+                    }} />
+                    <span>{title}</span>
+                </label>)}
+            </div>
+            <button type="button" className="secondary" disabled={!selected.length} onClick={() => onChange([])}>
+                {resetLabel}
+            </button>
+        </div>
+    </details>;
 }
 
 function RevisionResults({ units, showReason, editChain, canCreateChain, ...cardProps }) {

@@ -23,20 +23,65 @@
   overflow-wrap:anywhere;
 }
 
-.revision-filters, .revision-labels {
+.revision-labels {
   display:flex;
   flex-wrap:wrap;
   align-items:center;
   gap:.5rem 1rem;
 }
 
-.revision-filters label {
-  flex:0 1 16rem;
-  min-width:0;
+.revision-filters {
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items:start;
+  gap:.65rem;
 }
 
-.revision-filters select {
-  max-width:100%;
+.revision-filter {
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+}
+
+.revision-filter summary {
+  padding:.6rem .8rem;
+  overflow-wrap:anywhere;
+}
+
+.revision-filter summary strong {
+  margin-inline-end:.35rem;
+}
+
+.revision-filter-options {
+  display:grid;
+  gap:.55rem;
+  padding:.5rem .8rem .7rem;
+  border-top:1px solid var(--line);
+}
+
+.revision-filter-list {
+  max-height:12rem;
+  overflow-y:auto;
+}
+
+.revision-filter-list label {
+  display:flex;
+  align-items:center;
+  gap:.6rem;
+  padding:.35rem .25rem;
+  margin:0;
+  overflow-wrap:anywhere;
+}
+
+.revision-filter-list input {
+  flex:none;
+  width:auto;
+  accent-color:var(--green);
+}
+
+.revision-filter-options button {
+  justify-self:start;
 }
 
 .revision-start {

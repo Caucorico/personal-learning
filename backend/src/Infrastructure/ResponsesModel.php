@@ -20,6 +20,12 @@ final class ResponsesModel implements Model
             'model'=>$config['name'],'instructions'=>$system,'input'=>$history,'tools'=>$functions,
             'max_output_tokens'=>$config['output'],'store'=>false,
         ],$trace,$this->post);
+        $counts = isset($r['usage']['input_tokens'],$r['usage']['output_tokens']) ? [
+            'input'=>$r['usage']['input_tokens'],'output'=>$r['usage']['output_tokens'],
+        ] : null;
+        if (($r['status'] ?? null) === 'incomplete' && ($r['incomplete_details']['reason'] ?? null) === 'max_output_tokens') {
+            return ['text'=>'','calls'=>[],'items'=>[],'counts'=>$counts,'completed'=>false,'output_limit_reached'=>true];
+        }
         if (!isset($r['output']) || !is_array($r['output'])) {
             throw new RuntimeException('Réponse de modèle illisible.');
         }
@@ -37,9 +43,6 @@ final class ResponsesModel implements Model
                 }
             }
         }
-        $counts = isset($r['usage']['input_tokens'],$r['usage']['output_tokens']) ? [
-            'input'=>$r['usage']['input_tokens'],'output'=>$r['usage']['output_tokens'],
-        ] : null;
         return ['text'=>implode("\n",$parts),'calls'=>$calls,'items'=>$r['output'],'counts'=>$counts,'completed'=>$completed];
     }
 

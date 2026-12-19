@@ -15,7 +15,7 @@ final class ConsoleView
 
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
-    /** Only publications are returned to the browser. Mission threads and model requests stay internal. */
+    /** Return room messages and their user-facing errors. Mission threads and model requests stay internal. */
     public function snapshot(array $s, int $eventLimit = 200): array
     {
         $agentRows = [];
@@ -25,11 +25,12 @@ final class ConsoleView
         $missionAgents = array_filter($s['agents'], static fn(array $agent): bool => !empty($agent['mission_agent']));
         $rooms = Workspace::active($s['rooms']);
         $sessions = Workspace::projectRows($s,'sessions');
+        $messages = array_filter($s['messages'], static fn($m)=>$m['channel'] === 'web' && isset($rooms[$m['room']]));
         return ['agents'=>(object)$agentRows,'mission_agents'=>(object)array_map(static fn(array $agent): string => $agent['name'], $missionAgents),
             'projects'=>(object)Workspace::active($s['projects']),'rooms'=>(object)$rooms,
             'tasks'=>(object)Workspace::active($s['tasks'] ?? []),
             'sessions'=>array_values($sessions),'progress'=>(object)Workspace::progress($sessions),
-            'messages'=>array_values(array_filter($s['messages'],static fn($m)=>$m['channel'] === 'web' && isset($rooms[$m['room']]))),
+            'messages'=>array_values(self::withResponseErrors($s,$messages)),
             'settings'=>$s['settings'],'profile'=>(object)$s['profile'],'models'=>(object)$this->catalog->models(),
             'agenda'=>Agenda::upcoming($s['agenda']),'events'=>array_reverse(array_slice($s['events'],-$eventLimit)),
             'eventCount'=>count($s['events']),
@@ -60,10 +61,19 @@ final class ConsoleView
             $deliveries[$id][$part['status']] = true;
         }
         $messages = [];
-        foreach ($s['messages'] as $id=>$message) {
-            if ($message['channel'] === 'telegram') {
-                $messages[] = ['at'=>$message['at'],'author'=>$message['author'],'text'=>$message['text'],
-                    'delivery'=>array_keys($deliveries[$id] ?? [])];
+        $published = array_filter($s['messages'], static fn($m)=>$m['channel'] === 'telegram');
+        foreach (self::withResponseErrors($s,$published) as $id=>$message) {
+            $messages[] = ['at'=>$message['at'],'author'=>$message['author'],'text'=>$message['text'],
+                'delivery'=>array_keys($deliveries[$id] ?? [])] + array_intersect_key($message,['response_error'=>true]);
+        }
+        return $messages;
+    }
+
+    private static function withResponseErrors(array $s, array $messages): array
+    {
+        foreach ($s['jobs'] as $job) {
+            if (isset($job['response_error'],$job['message_id'],$messages[$job['message_id']])) {
+                $messages[$job['message_id']]['response_error'] = $job['response_error'];
             }
         }
         return $messages;

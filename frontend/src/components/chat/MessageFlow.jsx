@@ -35,9 +35,11 @@ export function MessageFlow({ state, messages, empty, live = false }) {
                 const author = mine ? 'Moi' : message.author_name || agentName(state, message.author);
                 const time = date(state, message.at, { dateStyle: 'short', timeStyle: 'short' });
                 const delivery = message.delivery?.map(status => deliveries[status] || status).join(' / ');
+                const status = message.response_error ? null : message.statusLabel;
                 return <article className={mine ? 'bubble mine' : 'bubble'} key={message.id ?? index}>
-                    <small>{[author, time, delivery, message.statusLabel].filter(Boolean).join(' · ')}</small>
+                    <small>{[author, time, delivery, status].filter(Boolean).join(' · ')}</small>
                     <MessageMarkdown text={message.text} />
+                    {message.response_error && <p className="warn message-response-error" role="status">{message.response_error}</p>}
                 </article>;
             }) : <Empty>{empty}</Empty>}
         </div>

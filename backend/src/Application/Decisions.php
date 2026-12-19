@@ -35,6 +35,7 @@ final class Decisions
         'list_at_risk_flashcards'=>'Lister les cartes à risque d’oubli',
         'add_flashcard_to_today'=>'Ajouter une carte à Révision IA', 'list_ai_reviews_today'=>'Consulter la sélection IA du jour',
         'no_action'=>'Ne rien faire', 'finish'=>'Terminer après une demande d’action',
+        'output_limit'=>'Limite de sortie atteinte',
         'multiple'=>'Plusieurs décisions au même tour', 'unknown'=>'Décision non identifiée',
     ];
 

@@ -71,13 +71,13 @@ final class Engine
         } catch (Throwable $e) {
             $failure = $e;
             $status = 'failed';
-            $message = 'Échec de l’exécution';
+            $message = $e instanceof OutputLimitExceeded ? 'Limite de sortie atteinte' : 'Échec de l’exécution';
             $details['error'] = $e->getMessage();
             if ($e->getCode()) {
                 $details['code'] = $e->getCode();
             }
         }
-        $this->store->change(static function (&$s) use ($id,$job,$status,$message,$details) {
+        $this->store->change(static function (&$s) use ($id,$job,$status,$message,$details,$failure) {
             $kind = $status === 'done' ? 'fin' : 'erreur';
             if (!Workspace::jobIsActive($s,$job)) {
                 $status = 'cancelled';
@@ -86,6 +86,9 @@ final class Engine
             }
             if ($status !== 'cancelled' || !FlashcardDiscussion::redirect($s,$id,$job)) {
                 $s['jobs'][$id]['status'] = $status;
+            }
+            if ($status === 'failed' && $job['kind'] === 'user' && $failure instanceof OutputLimitExceeded) {
+                $s['jobs'][$id]['response_error'] = $failure->getMessage();
             }
             if ($status !== 'done') {
                 self::markMission($s,$job,$status);
@@ -177,11 +180,14 @@ final class Engine
                 });
                 throw $e;
             }
+            $outputFailure = ($answer['output_limit_reached'] ?? false) ? new OutputLimitExceeded($cfg['name'],$cfg['output']) : null;
             $reply = !$answer['calls'] && !$published && $job['kind'] === 'user'
                 && ($onTelegram || $onFlashcard || $job['room'] !== null) && trim($answer['text']) !== '';
             $missionResult = $missionAgent && !$askedMaster && ($answer['completed'] ?? true) && trim($answer['text']) !== '';
             $decisions = array_map(static fn($call)=>['type'=>$call['name'],'call_id'=>$call['id']],$answer['calls']);
-            if (!$decisions) {
+            if ($outputFailure !== null) {
+                $decisions = [['type'=>'output_limit']];
+            } elseif (!$decisions) {
                 $terminal = ($answer['completed'] ?? true) ? ($acted || $missionResult ? 'finish' : 'no_action') : 'unknown';
                 $decisions[] = match (true) {
                     !$reply => ['type'=>$terminal],
@@ -189,9 +195,12 @@ final class Engine
                     default => ['type'=>$onTelegram ? 'reply_telegram' : 'reply_room','room_id'=>$job['room']],
                 };
             }
-            $stillActive = $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions,$job,$room,$measurement) {
+            $stillActive = $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions,$job,$room,$measurement,$outputFailure) {
                 Budget::settle($s,$usageId,$cfg,$answer['counts']);
                 $s['usage'][$usageId]['decisions'] = $decisions;
+                if ($outputFailure !== null) {
+                    $s['usage'][$usageId]['error'] = $outputFailure->getMessage();
+                }
                 if ($cfg['provider'] !== 'local' && $s['usage'][$usageId]['status'] === 'recorded') {
                     $input = $s['usage'][$usageId]['input'];
                     $measurement['input_reported'] = $input;
@@ -202,6 +211,9 @@ final class Engine
             });
             if (!$stillActive) {
                 return;
+            }
+            if ($outputFailure !== null) {
+                throw $outputFailure;
             }
             array_push($history,...$answer['items']);
             if (!$answer['calls']) {

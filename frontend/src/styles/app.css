@@ -561,6 +561,14 @@ small {
   margin-bottom:4px;
 }
 
+.message-response-error {
+  margin-top:.65rem;
+  padding:.45rem .65rem;
+  border-inline-start:3px solid currentColor;
+  border-radius:4px;
+  background:var(--surface);
+}
+
 .message-markdown > * {
   margin-block:0;
 }

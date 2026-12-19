@@ -38,8 +38,9 @@ final class FlashcardDiscussion
         $recipient = self::recipient($s, $card);
         $messages = [];
         foreach ($s['flashcard_threads'][$id] ?? [] as $messageId=>$comment) {
+            $job = $s['jobs'][$comment['job']];
             $messages[] = ['id'=>$messageId, 'author'=>'user', 'text'=>$comment['text'], 'at'=>$comment['at'],
-                'status'=>isset($comment['reply']) ? null : $s['jobs'][$comment['job']]['status']];
+                'status'=>isset($comment['reply']) ? null : $job['status']] + array_intersect_key($job,['response_error'=>true]);
             if (isset($comment['reply'])) {
                 $messages[] = ['id'=>$messageId.'-reply'] + $comment['reply'];
             }

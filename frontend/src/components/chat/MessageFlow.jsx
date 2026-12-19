@@ -11,7 +11,7 @@ const deliveries = {
     unknown: 'Envoi non confirmé'
 };
 
-export function MessageFlow({ state, messages, empty }) {
+export function MessageFlow({ state, messages, empty, live = false }) {
     const flow = useRef(null);
     const content = useRef(null);
     const following = useRef(true);
@@ -25,18 +25,18 @@ export function MessageFlow({ state, messages, empty }) {
         return () => observer.disconnect();
     }, []);
 
-    return <div className="flow" ref={flow} onScroll={event => {
+    return <div className="flow" role={live ? 'log' : undefined} ref={flow} onScroll={event => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         following.current = scrollHeight - scrollTop - clientHeight < 24;
     }}>
         <div ref={content}>
             {messages.length ? messages.map((message, index) => {
                 const mine = message.author === 'user';
-                const author = mine ? 'Moi' : agentName(state, message.author);
+                const author = mine ? 'Moi' : message.author_name || agentName(state, message.author);
                 const time = date(state, message.at, { dateStyle: 'short', timeStyle: 'short' });
                 const delivery = message.delivery?.map(status => deliveries[status] || status).join(' / ');
-                return <article className={mine ? 'bubble mine' : 'bubble'} key={index}>
-                    <small>{[author, time, delivery].filter(Boolean).join(' · ')}</small>
+                return <article className={mine ? 'bubble mine' : 'bubble'} key={message.id ?? index}>
+                    <small>{[author, time, delivery, message.statusLabel].filter(Boolean).join(' · ')}</small>
                     <MessageMarkdown text={message.text} />
                 </article>;
             }) : <Empty>{empty}</Empty>}

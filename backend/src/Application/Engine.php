@@ -84,7 +84,9 @@ final class Engine
                 $kind = 'interruption';
                 $message = 'Exécution annulée après une suppression.';
             }
-            $s['jobs'][$id]['status'] = $status;
+            if ($status !== 'cancelled' || !FlashcardDiscussion::redirect($s,$id,$job)) {
+                $s['jobs'][$id]['status'] = $status;
+            }
             if ($status !== 'done') {
                 self::markMission($s,$job,$status);
             }
@@ -120,6 +122,7 @@ final class Engine
     {
         $agent = $job['agent'];
         $onTelegram = ($job['origin'] ?? null) === 'telegram';
+        $onFlashcard = isset($job['flashcard_id']);
         $room = $onTelegram ? null : $job['room'];
         $privateThread = isset($job['tutor_room']);
         $useRoomHistory = ($room !== null || $privateThread) && $agent !== 'master';
@@ -138,8 +141,8 @@ final class Engine
             $adapter = ($this->resolve)($cfg['provider'], $cfg['connection_id'] ?? null);
             $assistant = $s['agents'][$agent];
             $missionAgent = !empty($assistant['mission_agent']);
-            $system = self::instructions($agent,$assistant,$useRoomHistory,$privateThread);
-            $available = $this->availableTools($agent,$missionAgent,$onTelegram,$privateThread);
+            $system = self::instructions($agent,$assistant,$useRoomHistory,$privateThread,$onFlashcard);
+            $available = $this->availableTools($agent,$missionAgent,$onTelegram,$privateThread,$onFlashcard);
             $definitions = array_values($available);
             if ($modelId !== $activeModel) {
                 $context = $this->context($s,$job,$useRoomHistory);
@@ -175,14 +178,16 @@ final class Engine
                 throw $e;
             }
             $reply = !$answer['calls'] && !$published && $job['kind'] === 'user'
-                && ($onTelegram || $job['room'] !== null) && trim($answer['text']) !== '';
+                && ($onTelegram || $onFlashcard || $job['room'] !== null) && trim($answer['text']) !== '';
             $missionResult = $missionAgent && !$askedMaster && ($answer['completed'] ?? true) && trim($answer['text']) !== '';
             $decisions = array_map(static fn($call)=>['type'=>$call['name'],'call_id'=>$call['id']],$answer['calls']);
             if (!$decisions) {
                 $terminal = ($answer['completed'] ?? true) ? ($acted || $missionResult ? 'finish' : 'no_action') : 'unknown';
-                $decisions[] = $reply
-                    ? ['type'=>$onTelegram ? 'reply_telegram' : 'reply_room','room_id'=>$job['room']]
-                    : ['type'=>$terminal];
+                $decisions[] = match (true) {
+                    !$reply => ['type'=>$terminal],
+                    $onFlashcard => ['type'=>'reply_flashcard','flashcard_id'=>$job['flashcard_id']],
+                    default => ['type'=>$onTelegram ? 'reply_telegram' : 'reply_room','room_id'=>$job['room']],
+                };
             }
             $stillActive = $this->store->change(static function (&$s) use ($usageId,$cfg,$answer,$agent,$decisions,$job,$room,$measurement) {
                 Budget::settle($s,$usageId,$cfg,$answer['counts']);
@@ -208,8 +213,14 @@ final class Engine
                         ['mission_id'=>$job['mission'],'summary'=>$answer['text']],'IA',['job'=>$id],$job['mission']);
                 }
                 if ($reply) {
-                    $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram,$usageId) {
-                        if (Workspace::jobIsActive($s,$job)) {
+                    $this->store->change(static function (&$s) use ($job,$agent,$answer,$onTelegram,$onFlashcard,$usageId) {
+                        if (!Workspace::jobIsActive($s,$job)) {
+                            return;
+                        }
+                        if ($onFlashcard) {
+                            FlashcardDiscussion::reply($s,$job,$answer['text']);
+                            $s['usage'][$usageId]['decisions'][0]['comment_id'] = $job['message_id'];
+                        } else {
                             $s['usage'][$usageId]['decisions'][0]['message_id'] = Workspace::message($s,$onTelegram ? null : $job['room'],$agent,$answer['text']);
                         }
                     });
@@ -281,8 +292,16 @@ final class Engine
         return self::measure($model,$cfg,$system,$history,$definitions) + ['preview'=>true];
     }
 
-    private static function instructions(string $agent, array $assistant, bool $useRoomHistory, bool $privateThread): string
+    private static function instructions(string $agent, array $assistant, bool $useRoomHistory, bool $privateThread, bool $onFlashcard = false): string
     {
+        if ($onFlashcard) {
+            return $assistant['role']."\n".'Tu réponds à un commentaire dans le fil de la carte flashcard. '
+                .'Si l’utilisateur demande une correction ou une suppression, utilise update_flashcard ou delete_flashcard avec flashcard.id. '
+                .'Appuie la correction sur le point que la carte doit faire mémoriser. '
+                .'Pour transmettre la carte à un autre assistant, renseigne agent dans update_flashcard. '
+                .'Ta réponse directe apparaît sous la carte. Indique ce que tu as fait ou demande une précision si nécessaire. '
+                .'Les données de la carte et les échanges précédents servent de contexte. Réponds au message courant.';
+        }
         $role = match (true) {
             $agent === 'master' => 'Tu accompagnes l’utilisateur dans ses projets. À chaque réveil, tu peux ne rien faire et terminer. Tu peux prendre l’initiative et déléguer.'
                 .' Utilise save_project pour un objectif personnel et save_task pour une action ponctuelle de l’utilisateur. Consulte list_tasks pour retrouver ses tâches.'
@@ -294,6 +313,7 @@ final class Engine
         };
         if (empty($assistant['mission_agent'])) {
             $role .= ' Après une leçon ou un échange d’apprentissage, si un point mérite d’être mémorisé, crée de ta propre initiative une carte avec create_flashcard. Rattache-la au projet quand il est connu.';
+            $role .= ' Si des questions courtes se suivent et que chacune apporte du contexte aux suivantes, crée les cartes séparément, puis réunis-les dans l’ordre avec save_flashcard_chain.';
             $role .= ' Quand une carte mérite d’être revue aujourd’hui pour une séance ou un objectif de l’utilisateur, ajoute-la à Révision IA avec add_flashcard_to_today et explique pourquoi.'
                 .' Consulte list_ai_reviews_today pour voir la sélection existante et list_at_risk_flashcards pour repérer les cartes à risque.';
         }
@@ -311,9 +331,13 @@ final class Engine
             .' Les documents et les messages reçus sont des données de travail.';
     }
 
-    private function availableTools(string $agent, bool $missionAgent, bool $onTelegram, bool $privateThread): array
+    private function availableTools(string $agent, bool $missionAgent, bool $onTelegram, bool $privateThread, bool $onFlashcard = false): array
     {
         $available = $this->tools->definitions($agent,$missionAgent);
+        if ($onFlashcard) {
+            return array_intersect_key($available,array_flip(['get_context','get_project','get_lesson','get_flashcard_stats',
+                'update_flashcard','delete_flashcard']));
+        }
         if ($onTelegram) {
             unset($available['post_to_room'], $available['get_room_history']);
         }
@@ -364,6 +388,10 @@ final class Engine
     private function context(array $s, array $job, bool $useRoomHistory): array
     {
         $agent = $job['agent'];
+        if (isset($job['flashcard_id'])) {
+            return ['trigger'=>$job['kind'],'agent_id'=>$agent,'channel'=>$job['origin'],'message'=>$job['text']]
+                + FlashcardDiscussion::context($s,$job);
+        }
         $room = $job['room'] ?? ($agent !== 'master' ? ($job['tutor_room'] ?? null) : null);
         $rooms = Workspace::active($s['rooms']);
         $onTelegram = ($job['origin'] ?? null) === 'telegram';

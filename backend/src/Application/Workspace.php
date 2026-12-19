@@ -14,7 +14,7 @@ final class Workspace
             'agents'=>['master'=>['name'=>'Master','role'=>'Coordonner les projets de l’utilisateur.','model'=>'local']],
             'rooms'=>['general'=>['name'=>'Général','agent'=>'master','project'=>null]],
             'projects'=>['electronique'=>['title'=>'Électronique · Advent of Code','goal'=>'Construire un circuit dédié à Advent of Code.','curriculum'=>'source','notes'=>'']],
-            'tasks'=>[], 'sessions'=>[], 'flashcards'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
+            'tasks'=>[], 'sessions'=>[], 'flashcards'=>[], 'flashcard_chains'=>[], 'flashcard_threads'=>[], 'messages'=>[], 'missions'=>[], 'tutor_threads'=>[], 'agenda'=>[], 'jobs'=>[], 'events'=>[], 'usage'=>[],
             'contexts'=>[], 'room_contexts'=>[], 'lastWake'=>null, 'telegramOffset'=>0, 'outbox'=>[],
         ];
     }
@@ -224,7 +224,7 @@ final class Workspace
             }
         }
         foreach ($s['jobs'] as $jobId=>$job) {
-            if ($job['status'] === 'queued' && !self::jobIsActive($s,$job)) {
+            if ($job['status'] === 'queued' && !self::jobIsActive($s,$job) && !FlashcardDiscussion::redirect($s,$jobId,$job)) {
                 $s['jobs'][$jobId]['status'] = 'cancelled';
             }
         }
@@ -253,11 +253,13 @@ final class Workspace
     public static function jobIsActive(array $s, array $job): bool
     {
         $mission = $s['missions'][$job['mission'] ?? ''] ?? [];
+        $cardProject = $s['flashcards'][$job['flashcard_id'] ?? '']['project'] ?? '';
         return !isset($s['agents'][$job['agent']]['deleted_at'])
             && !isset($s['rooms'][$job['room'] ?? '']['deleted_at'])
             && !isset($s['rooms'][$job['tutor_room'] ?? '']['deleted_at'])
             && !isset($s['rooms'][$mission['room'] ?? '']['deleted_at'])
-            && !isset($s['projects'][$mission['project'] ?? '']['deleted_at']);
+            && !isset($s['projects'][$mission['project'] ?? '']['deleted_at'])
+            && !isset($s['projects'][$cardProject]['deleted_at']);
     }
 
     public static function projectRows(array $s, string $kind): array

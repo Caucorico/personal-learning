@@ -61,7 +61,26 @@ it('crée des cartes par MCP et partage les résultats des révisions web avec l
         expect($early)->toMatchArray(['review_count'=>2, 'last_rating'=>'facile']);
         expect($call('list_ai_reviews_today', [])['pending'])->toBe(0);
 
+        $discussionPath = '/api/flashcards/'.$id.'/discussion';
+        expect($http->request($discussionPath, authenticate: false)['status'])->toBe(401);
+        expect($http->json($discussionPath))->toBe(['recipient'=>'Ada', 'deleted'=>false, 'messages'=>[]]);
+        $this->app->store->change(static function (&$state) use ($id): void {
+            unset($state['flashcards'][$id]['agent'], $state['flashcard_threads']);
+        });
+        expect($http->json($discussionPath)['recipient'])->toBe('Master');
+        expect($http->action('update_flashcard', ['id'=>$id, 'agent'=>$assistant])['result']['agent'])->toBe($assistant);
+        expect($call('update_flashcard', ['id'=>$id, 'agent'=>'master'], $token)['agent'])->toBe('master');
+        expect($http->action('update_flashcard', ['id'=>$id, 'agent'=>'inconnu']))->toHaveKey('error');
+        $comment = ['id'=>$id, 'text'=>'Peux-tu préciser la question ?', 'request_id'=>'review-comment'];
+        expect($http->request('/api/action', 'POST', body: ['action'=>'comment_flashcard', 'args'=>$comment])['status'])->toBe(403);
+        $message = $http->action('comment_flashcard', $comment)['result'];
+        expect($http->action('comment_flashcard', $comment)['result'])->toBe($message);
+        expect($http->json($discussionPath))->toMatchArray(['recipient'=>'Master', 'deleted'=>false]);
+        expect($http->json($discussionPath)['messages'])->toHaveCount(1)
+            ->and($http->json($discussionPath)['messages'][0])->toMatchArray(['id'=>$message, 'status'=>'queued']);
+
         $detail = $call('get_flashcard_stats', ['id'=>$id, 'date'=>date('Y-m-d', strtotime('+2 days'))], $token)['items'][0];
+        expect($detail)->toMatchArray(['agent'=>'master', 'card_version'=>2, 'review_count'=>2]);
         expect($detail['next_intervals_seconds'])->toHaveKeys(['echec','difficile','bien','facile']);
         expect(array_column($detail['recent_reviews'], 'queue'))->toBe(['algorithm','ai']);
         expect($detail['forecast']['recall_probability'])->toBeLessThan($detail['recall_probability']);
@@ -77,7 +96,42 @@ it('crée des cartes par MCP et partage les résultats des révisions web avec l
         expect($call('delete_flashcard', ['id'=>$id], $token))->toHaveKey('deleted_at');
         expect($call('list_ai_reviews_today', [])['total'])->toBe(0);
         expect(array_column($http->json('/api/flashcards')['cards'], 'id'))->not->toContain($id);
+        expect(array_column($http->json('/api/flashcards')['archived_discussions'], 'id'))->toBe([$id]);
+        expect($http->json($discussionPath)['deleted'])->toBeTrue();
+        expect($http->action('comment_flashcard', ['request_id'=>'new'] + $comment))->toHaveKey('error');
         expect($this->app->store->read()['flashcards'][$id]['review_count'])->toBe(2);
+    } finally {
+        $http->stop();
+    }
+});
+
+it('partage la composition et la note d’une chaîne entre la révision web et MCP', function () {
+    $http = new HttpServer($this->app->dir);
+    try {
+        $call = static function (string $name, array $args) use ($http): array {
+            $rpc = $http->rpc($name, $args);
+            return json_decode($rpc['result']['content'][0]['text'], true, 512, JSON_THROW_ON_ERROR);
+        };
+        $first = $call('create_flashcard', ['question'=>'Contexte', 'answer'=>'A', 'tags'=>['test']])['id'];
+        $second = $call('create_flashcard', ['question'=>'Application', 'answer'=>'B', 'tags'=>['test']])['id'];
+        $id = $call('save_flashcard_chain', ['card_ids'=>[$first, $second]])['id'];
+        expect($http->action('save_flashcard_chain', ['id'=>$id, 'card_ids'=>[$second, $first]])['result'])
+            ->toMatchArray(['id'=>$id, 'card_ids'=>[$second, $first]]);
+        $deck = $http->json('/api/flashcards');
+        expect($deck['chains'][0])->toMatchArray(['id'=>$id, 'card_ids'=>[$second, $first], 'card_version'=>2, 'due'=>true]);
+        expect($call('add_flashcard_to_today', ['id'=>$first, 'reason'=>'Application'])['id'])->toBe($id);
+        $steps = [
+            ['id'=>$second, 'rating'=>'bien', 'card_version'=>1],
+            ['id'=>$first, 'rating'=>'echec', 'card_version'=>1],
+        ];
+        $result = $http->action('review_flashcard', compact('id', 'steps') + [
+            'review_count'=>0, 'card_version'=>2, 'queue'=>'ai',
+        ])['result'];
+        expect($result)->toMatchArray(['last_rating'=>'echec', 'review_count'=>1]);
+        expect($call('get_flashcard_stats', compact('id'))['summary'])->toMatchArray(['cards'=>1, 'reviews'=>1]);
+        expect($call('list_ai_reviews_today', [])['pending'])->toBe(0);
+        expect($call('delete_flashcard_chain', compact('id')))->toHaveKey('deleted_at');
+        expect($http->json('/api/flashcards')['chains'])->toBe([]);
     } finally {
         $http->stop();
     }

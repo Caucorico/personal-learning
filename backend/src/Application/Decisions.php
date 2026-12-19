@@ -16,7 +16,7 @@ final class Decisions
         'get_progress'=>'Consulter la progression', 'search_memory'=>'Chercher dans la mémoire',
         'read_work'=>'Lire un document', 'save_work'=>'Enregistrer un document',
         'post_to_room'=>'Envoyer un message dans un salon', 'send_message'=>'Envoyer un message sur Telegram',
-        'reply_room'=>'Répondre dans un salon', 'reply_telegram'=>'Répondre sur Telegram',
+        'reply_room'=>'Répondre dans un salon', 'reply_telegram'=>'Répondre sur Telegram', 'reply_flashcard'=>'Répondre sur une carte',
         'message_agent'=>'Écrire dans le fil de la mission', 'submit_result'=>'Remettre un bilan',
         'message_master'=>'Écrire au Master en privé', 'message_tutor'=>'Écrire au tuteur en privé',
         'get_tutor_thread'=>'Lire le fil privé du tuteur',
@@ -31,6 +31,7 @@ final class Decisions
         'delete_slot'=>'Supprimer un créneau',
         'create_flashcard'=>'Créer une carte de révision', 'update_flashcard'=>'Modifier une carte de révision',
         'delete_flashcard'=>'Supprimer une carte de révision', 'get_flashcard_stats'=>'Consulter les résultats de révision',
+        'save_flashcard_chain'=>'Enregistrer une chaîne de cartes', 'delete_flashcard_chain'=>'Dissoudre une chaîne de cartes',
         'list_at_risk_flashcards'=>'Lister les cartes à risque d’oubli',
         'add_flashcard_to_today'=>'Ajouter une carte à Révision IA', 'list_ai_reviews_today'=>'Consulter la sélection IA du jour',
         'no_action'=>'Ne rien faire', 'finish'=>'Terminer après une demande d’action',
@@ -203,6 +204,10 @@ final class Decisions
             $message = $s['messages'][$decision['message_id']];
             $arguments = (object)array_filter(['channel'=>$message['channel'],'room_id'=>$message['room'],'text'=>$message['text']],
                 static fn($value)=>$value !== null);
+        } elseif ($includeArguments && isset($decision['flashcard_id'],$decision['comment_id'])) {
+            $id = $decision['flashcard_id'];
+            $reply = $s['flashcard_threads'][$id][$decision['comment_id']]['reply'];
+            $arguments = (object) ['flashcard_id'=>$id,'text'=>$reply['text']];
         }
         if ($type === 'post_to_room' || $type === 'reply_room') {
             $room = $arguments->room_id ?? $decision['room_id'] ?? null;

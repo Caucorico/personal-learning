@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-export function Composer({ room, draftKey, drafts, sendMessage, notify }) {
+export function Composer({ target, draftKey, drafts, sendMessage, notify, label = 'Message',
+    placeholder = 'Écris ton message…', maxLength = 16000 }) {
     const [text, setText] = useState(() => drafts.get(draftKey) || '');
     const [sending, setSending] = useState(false);
     const canSend = !sending && Boolean(text.trim());
@@ -10,7 +11,7 @@ export function Composer({ room, draftKey, drafts, sendMessage, notify }) {
         if (!canSend) return;
         setSending(true);
         try {
-            await sendMessage(room, text);
+            await sendMessage(target, text);
             drafts.delete(draftKey);
             setText('');
         } catch (error) {
@@ -29,7 +30,7 @@ export function Composer({ room, draftKey, drafts, sendMessage, notify }) {
     }
 
     return <form className="composer" onSubmit={submit}>
-        <textarea aria-label="Message" name="text" placeholder="Écris ton message…" maxLength={16000}
+        <textarea aria-label={label} name="text" placeholder={placeholder} maxLength={maxLength}
             required readOnly={sending} value={text} onKeyDown={handleKeyDown} onChange={event => {
                 drafts.set(draftKey, event.target.value);
                 setText(event.target.value);

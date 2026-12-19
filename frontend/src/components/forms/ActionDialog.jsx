@@ -61,7 +61,7 @@ export function ActionDialog({ form, onClose, onSaved }) {
                         onClick={() => {
                             setError('');
                             setConfirmDelete(true);
-                        }}>Supprimer</button>}
+                        }}>{form.deleteLabel ?? 'Supprimer'}</button>}
                     {token === null && <button type="button" className="secondary" disabled={busy} onClick={() => dialog.current.close()}>Annuler</button>}
                     <button type="submit" className={currentForm.danger ? 'danger' : undefined} disabled={busy}>
                         {token === null ? currentForm.submitLabel || 'Enregistrer' : 'Fermer'}

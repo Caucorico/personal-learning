@@ -5,6 +5,17 @@ import remarkGfm from 'remark-gfm';
 import { MermaidDiagram } from './MermaidDiagram';
 
 const remarkPlugins = [remarkGfm, remarkBreaks];
+const labelElements = ['code', 'del', 'em', 'strong'];
+
+export const MarkdownLabel = memo(function MarkdownLabel({ text }) {
+    const firstLine = text.trimStart().split(/\r?\n/, 1)[0];
+    const fence = firstLine.match(/^(?:`{3,}|~{3,})\s*(\S*)/);
+    if (fence) return fence[1].toLowerCase() === 'mermaid' ? 'Diagramme Mermaid' : 'Bloc de code';
+
+    return <Markdown remarkPlugins={remarkPlugins} allowedElements={labelElements} unwrapDisallowed>
+        {firstLine}
+    </Markdown>;
+});
 
 function CodeBlock({ node, children, ...props }) {
     if (isValidElement(children) && /^language-mermaid$/i.test(children.props.className)) {

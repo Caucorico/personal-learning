@@ -10,7 +10,8 @@ final class ConsoleView
 {
     private const ACTION_TOOLS = ['project'=>'save_project','session'=>'record_session','slot'=>'set_slot','postpone'=>'postpone_slot',
         'edit_slot'=>'edit_slot','delete_slot'=>'delete_slot','preference'=>'set_preference','delete_project'=>'delete_project','delete_room'=>'delete_room',
-        'delete_agent'=>'delete_agent','task'=>'save_task','delete_task'=>'delete_task'];
+        'delete_agent'=>'delete_agent','task'=>'save_task','delete_task'=>'delete_task','update_flashcard'=>'update_flashcard',
+        'save_flashcard_chain'=>'save_flashcard_chain','delete_flashcard_chain'=>'delete_flashcard_chain'];
 
     public function __construct(private Catalog $catalog, private Tools $tools) {}
 
@@ -218,7 +219,8 @@ final class ConsoleView
             $waiting = Budget::isInFlight($s,$usage);
             foreach ($items as $item) {
                 $waiting = $waiting || (isset($item['call_id']) && !isset($item['tool_event']))
-                    || (array_key_exists('room_id',$item) && !isset($item['message_id']));
+                    || (array_key_exists('room_id',$item) && !isset($item['message_id']))
+                    || ($item['type'] === 'reply_flashcard' && !isset($item['comment_id']));
             }
             $pending = $waiting && ($s['jobs'][$usage['job']]['status'] ?? '') === 'running';
             $decisions = array_map(static fn($decision)=>Decisions::describe($s,$decision,true),$items);
@@ -248,6 +250,8 @@ final class ConsoleView
         switch ($action) {
             case 'review_flashcard':
                 return Flashcards::review($s,$a,time());
+            case 'comment_flashcard':
+                return FlashcardDiscussion::send($s,$a);
             case 'message':
                 $room = (string)($a['room'] ?? '');
                 Workspace::activeItem($s['rooms'],$room);

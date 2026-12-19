@@ -14,7 +14,9 @@ final class LocalModel implements Model
         $job = json_decode($history[0]['content'],true,512,JSON_THROW_ON_ERROR);
         $text = '';
         $calls = [];
-        if ($job['trigger'] === 'user' && count($history) === 1) {
+        if (($job['channel'] ?? null) === 'flashcard') {
+            $text = 'Le modèle local ne peut pas traiter ce commentaire. Sélectionne un modèle distant pour cet assistant.';
+        } elseif ($job['trigger'] === 'user' && count($history) === 1) {
             $calls[] = ['id'=>'agenda','name'=>'get_schedule','args'=>[]];
         } elseif ($job['trigger'] === 'user') {
             $slots = json_decode(end($history)['output'], true, 64, JSON_THROW_ON_ERROR);

@@ -31,11 +31,13 @@ final class Tools
         'submit_result'=>['Remettre au Master le bilan et les références de sa mission.',['mission_id','summary'],['references']],
         'record_session'=>['Inscrire le travail réalisé, les difficultés et les pistes suivantes.',['project','summary'],['lesson','status']],
         'create_flashcard'=>['Créer de ta propre initiative une carte de révision pour un point utile à mémoriser. Écris une question autonome et une réponse concise. Ajoute des tags et indique le projet associé s’il y en a un.',['question','answer','tags'],['project']],
-        'update_flashcard'=>['Modifier une carte par son id. Fournis les champs à modifier. Utilise project null pour détacher la carte de son projet.',['id'],['question','answer','tags','project']],
+        'update_flashcard'=>['Modifier une carte par son id. Fournis les champs à modifier. Utilise project null pour détacher la carte de son projet. Pour corriger son attribution ou la transmettre à un autre assistant, renseigne agent avec son identifiant actif (voir get_context). Les prochains commentaires lui seront adressés.',['id'],['question','answer','tags','project','agent']],
         'delete_flashcard'=>['Supprimer une carte de ses files de révision par son id, en conservant ses données.',['id'],[]],
-        'get_flashcard_stats'=>['Consulter les notes, échéances et probabilités de rappel FSRS‑7 (de 0 à 1). Fournis id pour le détail d’une carte, avec date (AAAA-MM-JJ) pour une projection en fin de journée. Filtre par projet ou tag et utilise next_before dans before pour paginer.',[],['id','date','project','tag','before']],
+        'save_flashcard_chain'=>['Réunir au moins deux cartes existantes dans leur ordre de révision. Passe leurs identifiants dans card_ids. Une chaîne a sa propre échéance et reçoit la note la plus faible de ses cartes. Pour changer la composition ou l’ordre d’une chaîne existante, fournis aussi son id.',['card_ids'],['id']],
+        'delete_flashcard_chain'=>['Dissoudre une chaîne par son id pour rendre ses cartes indépendantes. Les cartes et leurs fils de commentaires sont conservés.',['id'],[]],
+        'get_flashcard_stats'=>['Consulter les notes, échéances et probabilités de rappel FSRS‑7 (de 0 à 1). Fournis id pour le détail d’une carte ou d’une chaîne, avec date (AAAA-MM-JJ) pour une projection. Filtre par projet ou tag et utilise next_before dans before pour paginer.',[],['id','date','project','tag','before']],
         'list_at_risk_flashcards'=>['Lister les cartes dont la probabilité de rappel est ou passera sous le seuil avant la fin de la journée dans le fuseau de l’atelier. Utilise next_before dans before pour paginer.',[],['project','tag','before']],
-        'add_flashcard_to_today'=>['Ajouter une carte existante à la sélection du jour dans Révision IA. Indique son id et une raison utile à l’utilisateur, par exemple un lien avec sa séance du jour.',['id','reason'],[]],
+        'add_flashcard_to_today'=>['Ajouter une carte ou une chaîne à Révision IA. Une carte chaînée ajoute toute sa chaîne. Indique son id et une raison utile à l’utilisateur, par exemple un lien avec sa séance du jour.',['id','reason'],[]],
         'list_ai_reviews_today'=>['Lister les cartes proposées dans Révision IA aujourd’hui, avec leur raison et leur état de révision. Utilise next_before dans before pour paginer.',[],['project','tag','before']],
         'create_agent'=>['Créer un assistant nommé avec le modèle par défaut.',['name','role'],[]],
         'delete_agent'=>['Supprimer un assistant secondaire et ses salons. Conserve les données et renvoie la date de suppression.',['id'],[]],
@@ -64,7 +66,7 @@ final class Tools
         'set_slot','postpone_slot','edit_slot','delete_slot','send_message','message_tutor'];
     private const UNAVAILABLE_IN_MISSIONS = ['message_master','get_tutor_thread','post_to_room','get_room_history','record_session',
         'create_flashcard','update_flashcard','delete_flashcard','get_flashcard_stats','list_at_risk_flashcards',
-        'add_flashcard_to_today','list_ai_reviews_today'];
+        'add_flashcard_to_today','list_ai_reviews_today','save_flashcard_chain','delete_flashcard_chain'];
     private const NULLABLE_PROJECT_TOOLS = ['create_flashcard','update_flashcard'];
 
     public function __construct(private Program $program, private bool $telegramEnabled, private ?Catalog $catalog = null) {}
@@ -100,6 +102,10 @@ final class Tools
                 $job = $s['jobs'][$context['job'] ?? ''] ?? null;
                 if ($job !== null && !Workspace::jobIsActive($s,$job)) {
                     throw new DomainException('Exécution annulée après une suppression.');
+                }
+                if (isset($job['flashcard_id']) && in_array($name,['update_flashcard','delete_flashcard'],true)
+                    && ($arguments['id'] ?? null) !== $job['flashcard_id']) {
+                    throw new DomainException('Cet outil doit utiliser l’identifiant de la carte commentée.');
                 }
                 if (!empty($s['agents'][$agent]['mission_agent']) && is_array($arguments)
                     && isset($arguments['mission_id']) && $arguments['mission_id'] !== ($job['mission'] ?? null)) {
@@ -139,6 +145,7 @@ final class Tools
                 $properties[$key] = match (true) {
                     $key === 'duration_minutes'=>['type'=>'integer','minimum'=>1,'maximum'=>Agenda::MAX_DURATION_MINUTES,'description'=>'Durée du créneau en minutes.'],
                     $key === 'tags'=>['type'=>'array','items'=>['type'=>'string'],'minItems'=>1,'maxItems'=>10,'description'=>'Tags thématiques courts.'],
+                    $key === 'card_ids'=>['type'=>'array','items'=>['type'=>'string'],'minItems'=>2,'uniqueItems'=>true,'description'=>'Identifiants dans l’ordre de révision.'],
                     $key === 'project'=>['type'=>in_array($name,self::NULLABLE_PROJECT_TOOLS,true) ? ['string','null'] : 'string'],
                     $key === 'model_reason'=>['type'=>'string','description'=>'Justification brève destinée à l’utilisateur. Relier le choix aux besoins de la tâche, par exemple la capacité du modèle, sa fenêtre de contexte ou son coût.'],
                     $key === 'due_date'=>['type'=>'string','description'=>'Date d’échéance au format AAAA-MM-JJ, ou chaîne vide.'],
@@ -167,7 +174,7 @@ final class Tools
             throw new DomainException('Arguments manquants ou inconnus.');
         }
         foreach ($a as $k=>$v) {
-            if ($k === 'duration_minutes' || $k === 'tags'
+            if (in_array($k,['duration_minutes','tags','card_ids'],true)
                 || ($k === 'project' && $v === null && in_array($name,self::NULLABLE_PROJECT_TOOLS,true))) {
                 continue; // Agenda and Flashcards validate their non-text arguments.
             }
@@ -255,6 +262,10 @@ final class Tools
                 return Flashcards::update($s,$a);
             case 'delete_flashcard':
                 return Flashcards::delete($s,$a['id'],time());
+            case 'save_flashcard_chain':
+                return Flashcards::saveChain($s,$a,time());
+            case 'delete_flashcard_chain':
+                return Flashcards::deleteChain($s,$a['id'],time());
             case 'get_flashcard_stats':
                 return Flashcards::statistics($s,$a,time());
             case 'list_at_risk_flashcards':

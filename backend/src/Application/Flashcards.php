@@ -21,17 +21,7 @@ final class Flashcards
         }
 
         $id = Workspace::id();
-        $s['flashcards'][$id] = $content + [
-            'agent' => $agent,
-            'created_at' => self::timestamp($now),
-            'due_at' => self::timestamp($now),
-            'card_version' => 1,
-            'review_count' => 0,
-            'ratings' => array_fill_keys(array_keys(self::RATINGS), 0),
-            'last_rating' => null,
-            'last_reviewed_at' => null,
-            'interval_seconds' => 0,
-        ];
+        $s['flashcards'][$id] = $content + ['agent' => $agent] + self::initialSchedule($now);
 
         return ['id' => $id, 'created' => true];
     }
@@ -52,8 +42,13 @@ final class Flashcards
         if ($content['question'] !== $card['question'] || $content['answer'] !== $card['answer']) {
             ++$version;
         }
+        if (isset($arguments['agent'])) {
+            $agent = $arguments['agent'];
+            Workspace::item(Workspace::assistants($s), $agent);
+            $card['agent'] = $agent;
+        }
         $s['flashcards'][$id] = $content + ['card_version' => $version] + $card;
-        return ['id' => $id] + $content;
+        return ['id' => $id, 'agent' => $card['agent'] ?? null] + $content;
     }
 
     public static function delete(array &$s, string $id, int $now): array
@@ -64,9 +59,62 @@ final class Flashcards
         return ['id' => $id, 'deleted_at' => $deletedAt];
     }
 
+    public static function saveChain(array &$s, array $arguments, int $now): array
+    {
+        $ids = $arguments['card_ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || count($ids) < 2) {
+            throw new DomainException('Indique au moins deux cartes dans leur ordre de révision.');
+        }
+        $ids = array_map(static fn(mixed $id): string => Workspace::text($id, 64), $ids);
+        if (count(array_unique($ids)) !== count($ids)) {
+            throw new DomainException('Chaque carte doit apparaître une seule fois dans la chaîne.');
+        }
+        $cards = self::activeCards($s);
+        $chains = self::activeChains($s, $cards);
+        $memberships = self::memberships($chains);
+        $id = $arguments['id'] ?? null;
+        $chain = $id === null ? null : Workspace::activeItem($s['flashcard_chains'] ?? [], $id);
+        if ($id === null) {
+            $existing = $memberships[$ids[0]] ?? null;
+            if ($existing !== null && $chains[$existing]['card_ids'] === $ids) {
+                return ['id' => $existing, 'card_ids' => $ids];
+            }
+        }
+        foreach ($ids as $cardId) {
+            Workspace::item($cards, $cardId);
+            if (isset($memberships[$cardId]) && $memberships[$cardId] !== $id) {
+                throw new DomainException('Une des cartes appartient déjà à une autre chaîne.');
+            }
+        }
+        if ($chain === null) {
+            $chain = self::initialSchedule($now);
+            foreach ($ids as $cardId) {
+                $selection = self::todaySelection($cards[$cardId], $now);
+                if ($selection !== null && $selection['reviewed_at'] === null) {
+                    $chain['ai_review'] = $selection;
+                    break;
+                }
+            }
+        } elseif ($chain['card_ids'] !== $ids) {
+            ++$chain['card_version'];
+        }
+        $id ??= 'chain-'.Workspace::id();
+        $s['flashcard_chains'][$id] = ['card_ids' => $ids] + $chain;
+
+        return ['id' => $id, 'card_ids' => $ids];
+    }
+
+    public static function deleteChain(array &$s, string $id, int $now): array
+    {
+        $chain = Workspace::item($s['flashcard_chains'] ?? [], $id);
+        $deletedAt = $chain['deleted_at'] ?? self::timestamp($now);
+        $s['flashcard_chains'][$id]['deleted_at'] = $deletedAt;
+        return ['id' => $id, 'deleted_at' => $deletedAt];
+    }
+
     public static function selectForToday(array &$s, string $id, string $agent, string $reason, int $now): array
     {
-        $card = Workspace::item(self::activeCards($s), $id);
+        [$id, $collection, $card] = self::reviewTarget($s, $id);
         $reason = Workspace::text($reason, 1200);
         $selection = self::todaySelection($card, $now);
         if ($selection !== null) {
@@ -74,27 +122,40 @@ final class Flashcards
         }
         $selection = ['date' => date('Y-m-d', $now), 'agent' => $agent, 'reason' => $reason,
             'added_at' => self::timestamp($now), 'reviewed_at' => null];
-        $s['flashcards'][$id]['ai_review'] = $selection;
+        $s[$collection][$id]['ai_review'] = $selection;
         return ['id' => $id, 'added' => true] + $selection;
     }
 
     public static function review(array &$s, array $arguments, int $now): array
     {
         $id = Workspace::text($arguments['id'] ?? null, 64);
-        $rating = $arguments['rating'] ?? null;
         $expected = $arguments['review_count'] ?? null;
         $queue = $arguments['queue'] ?? 'algorithm';
         $version = $arguments['card_version'] ?? null;
-        if (!is_string($rating) || !isset(self::RATINGS[$rating]) || !is_int($expected) || $expected < 0
-            || !in_array($queue, ['algorithm', 'ai'], true)) {
+        if (!is_int($expected) || $expected < 0 || !in_array($queue, ['algorithm', 'ai'], true)) {
             throw new DomainException('Évaluation de révision invalide.');
         }
 
-        $card = Workspace::item(self::activeCards($s), $id);
+        [$target, $collection, $card] = self::reviewTarget($s, $id);
+        if ($target !== $id) {
+            throw new DomainException('Cette carte se révise avec sa chaîne. La file va s’actualiser.');
+        }
         if ($version !== null && $version !== ($card['card_version'] ?? 1)) {
             throw new DomainException('La carte a été modifiée. La file de révision va s’actualiser.');
         }
-        if ($expected === $card['review_count'] - 1 && $card['last_rating'] === $rating) {
+        $steps = null;
+        if (isset($card['card_ids'])) {
+            [$rating, $steps] = self::chainReview($s, $card['card_ids'], $arguments['steps'] ?? null);
+        } else {
+            $rating = $arguments['rating'] ?? null;
+            if (!is_string($rating) || !isset(self::RATINGS[$rating])) {
+                throw new DomainException('Évaluation de révision invalide.');
+            }
+        }
+        $history = $card['review_history'] ?? [];
+        $last = $history[array_key_last($history)] ?? [];
+        if ($expected === $card['review_count'] - 1 && $card['last_rating'] === $rating
+            && ($steps === null || ($last['steps'] ?? null) === $steps)) {
             return self::row($id, $card, $now);
         }
         $at = self::timestamp($now);
@@ -113,7 +174,7 @@ final class Flashcards
             'recall_before' => self::recallAt($memory, $elapsed),
             'previous_interval_seconds' => $card['interval_seconds'],
             'interval_seconds' => $interval,
-        ];
+        ] + ($steps === null ? [] : ['steps' => $steps]);
         $card['interval_seconds'] = $interval;
         $card['due_at'] = self::timestamp($now + $interval);
         $card['last_reviewed_at'] = $at;
@@ -123,7 +184,7 @@ final class Flashcards
         if ($aiPending) {
             $card['ai_review']['reviewed_at'] = $at;
         }
-        $s['flashcards'][$id] = $card;
+        $s[$collection][$id] = array_intersect_key($s[$collection][$id], ['card_ids' => true]) + $card;
 
         return self::row($id, $card, $now);
     }
@@ -136,6 +197,15 @@ final class Flashcards
         }
         usort($cards, static fn(array $a, array $b): int => $a['due_at'] <=> $b['due_at']);
         return $cards;
+    }
+
+    public static function chains(array $s, int $now): array
+    {
+        $chains = [];
+        foreach (self::activeChains($s, self::activeCards($s)) as $id => $chain) {
+            $chains[] = self::row($id, $chain, $now);
+        }
+        return $chains;
     }
 
     public static function statistics(array $s, array $filters, int $now): array
@@ -151,7 +221,7 @@ final class Flashcards
             }
             $forecast = $date->modify('+1 day')->getTimestamp() - 1;
         }
-        $cards = array_reverse(self::filteredCards($s, $filters), true);
+        $cards = array_reverse(self::filteredUnits($s, $filters), true);
         $summary = ['cards' => count($cards), 'due' => 0, 'reviewed' => 0, 'reviews' => 0,
             'ratings' => array_fill_keys(array_keys(self::RATINGS), 0)];
         $timestamp = self::timestamp($now);
@@ -163,7 +233,7 @@ final class Flashcards
                 $summary['ratings'][$rating] += $count;
             }
         }
-        $page = self::page($cards, $filters, static function (string $key, array $card) use ($id, $now, $forecast): array {
+        $page = self::page($cards, $filters, static function (string $key, array $card) use ($s, $id, $now, $forecast): array {
             $row = self::row($key, $card, $now);
             if ($id === null) {
                 unset($row['answer']);
@@ -177,6 +247,11 @@ final class Flashcards
                 $row['forecast'] = ['at' => self::timestamp($forecast),
                     'recall_probability' => self::recallAt($memory, $forecast - $lastReview)];
             }
+            if (isset($card['card_ids'])) {
+                $row['cards'] = array_map(static fn(string $cardId): array =>
+                    ['id' => $cardId] + array_intersect_key($s['flashcards'][$cardId], array_flip(['question','answer','project','tags','agent'])),
+                    $card['card_ids']);
+            }
             return $row + [
                 'stability_90_seconds' => $memory === null ? null : Fsrs7::interval($memory, 0.9),
                 'next_intervals_seconds' => $intervals,
@@ -189,7 +264,7 @@ final class Flashcards
     public static function atRiskToday(array $s, array $filters, int $now): array
     {
         $endOfDay = strtotime('tomorrow', $now) - 1;
-        $cards = array_filter(self::filteredCards($s, $filters), static fn(array $card): bool =>
+        $cards = array_filter(self::filteredUnits($s, $filters), static fn(array $card): bool =>
             isset($card['memory']) && self::recallAt($card['memory'], $endOfDay - strtotime($card['last_reviewed_at'])) < self::TARGET_RETENTION);
         uasort($cards, static fn(array $a, array $b): int => $a['due_at'] <=> $b['due_at']);
         $page = self::page($cards, $filters, static function (string $id, array $card) use ($now, $endOfDay): array {
@@ -202,7 +277,7 @@ final class Flashcards
 
     public static function aiReviewsToday(array $s, array $filters, int $now): array
     {
-        $cards = array_filter(self::filteredCards($s, $filters), static fn(array $card): bool => self::todaySelection($card, $now) !== null);
+        $cards = array_filter(self::filteredUnits($s, $filters), static fn(array $card): bool => self::todaySelection($card, $now) !== null);
         uasort($cards, static fn(array $a, array $b): int => $a['ai_review']['added_at'] <=> $b['ai_review']['added_at']);
         $pending = count(array_filter($cards, static fn(array $card): bool => $card['ai_review']['reviewed_at'] === null));
         $page = self::page($cards, $filters, static function (string $id, array $card) use ($now): array {
@@ -218,17 +293,102 @@ final class Flashcards
         return Workspace::active(Workspace::projectRows($s, 'flashcards'));
     }
 
-    private static function filteredCards(array $s, array $filters): array
+    private static function activeChains(array $s, array $cards): array
+    {
+        $chains = [];
+        foreach (Workspace::active($s['flashcard_chains'] ?? []) as $id => $chain) {
+            $ids = array_values(array_filter($chain['card_ids'], static fn(string $cardId): bool => isset($cards[$cardId])));
+            if (count($ids) >= 2) {
+                $chains[$id] = ['card_ids' => $ids] + $chain;
+            }
+        }
+        return $chains;
+    }
+
+    private static function memberships(array $chains): array
+    {
+        $memberships = [];
+        foreach ($chains as $id => $chain) {
+            foreach ($chain['card_ids'] as $cardId) {
+                $memberships[$cardId] = $id;
+            }
+        }
+        return $memberships;
+    }
+
+    private static function reviewTarget(array $s, string $id): array
     {
         $cards = self::activeCards($s);
+        $chains = self::activeChains($s, $cards);
+        $target = self::memberships($chains)[$id] ?? $id;
+        if (isset($chains[$target])) {
+            return [$target, 'flashcard_chains', $chains[$target]];
+        }
+        return [$id, 'flashcards', Workspace::item($cards, $id)];
+    }
+
+    private static function chainReview(array $s, array $ids, mixed $steps): array
+    {
+        if (!is_array($steps) || !array_is_list($steps) || count($steps) !== count($ids)) {
+            throw new DomainException('Évalue toutes les cartes dans l’ordre actuel de la chaîne.');
+        }
+        $lowest = 'facile';
+        $ratings = [];
+        foreach ($steps as $index => $step) {
+            $id = $ids[$index];
+            if (!is_array($step) || ($step['id'] ?? null) !== $id) {
+                throw new DomainException('Évalue toutes les cartes dans l’ordre actuel de la chaîne.');
+            }
+            $rating = $step['rating'] ?? null;
+            if (!is_string($rating) || !isset(self::RATINGS[$rating])) {
+                throw new DomainException('Évaluation de révision invalide.');
+            }
+            $cardVersion = $step['card_version'] ?? null;
+            if ($cardVersion !== ($s['flashcards'][$id]['card_version'] ?? 1)) {
+                throw new DomainException('Une carte de la chaîne a été modifiée. La file de révision va s’actualiser.');
+            }
+            if (self::RATINGS[$rating] < self::RATINGS[$lowest]) {
+                $lowest = $rating;
+            }
+            $ratings[] = compact('id', 'rating') + ['card_version' => $cardVersion];
+        }
+        return [$lowest, $ratings];
+    }
+
+    private static function filteredUnits(array $s, array $filters): array
+    {
+        $cards = self::activeCards($s);
+        $chains = self::activeChains($s, $cards);
+        $memberships = self::memberships($chains);
+        $units = array_diff_key($cards, $memberships);
+        $contentFields = array_flip(['question', 'answer', 'project', 'tags', 'agent']);
         if (isset($filters['id'])) {
             $id = $filters['id'];
-            $cards = [$id => Workspace::item($cards, $id)];
+            if (isset($memberships[$id])) {
+                $chainId = $memberships[$id];
+                $chains[$id] = ['chain_id' => $chainId] + $chains[$chainId] + array_intersect_key($cards[$id], $contentFields);
+            }
+            $units = [$id => Workspace::item($units + $chains, $id)];
+        } else {
+            $units += $chains;
         }
+        foreach ($units as &$unit) {
+            if (isset($unit['card_ids']) && !isset($unit['question'])) {
+                $unit += array_intersect_key($cards[$unit['card_ids'][0]], $contentFields);
+            }
+        }
+        unset($unit);
         $project = $filters['project'] ?? null;
         $tag = isset($filters['tag']) ? self::tag($filters['tag']) : null;
-        return array_filter($cards, static fn(array $card): bool =>
-            ($project === null || $card['project'] === $project) && ($tag === null || in_array($tag, $card['tags'], true)));
+        return array_filter($units, static function (array $unit, string|int $id) use ($cards, $project, $tag): bool {
+            foreach ($unit['card_ids'] ?? [$id] as $cardId) {
+                $card = $cards[$cardId];
+                if (($project === null || $card['project'] === $project) && ($tag === null || in_array($tag, $card['tags'], true))) {
+                    return true;
+                }
+            }
+            return false;
+        }, ARRAY_FILTER_USE_BOTH);
     }
 
     private static function page(array $cards, array $filters, callable $present): array
@@ -256,6 +416,7 @@ final class Flashcards
         $elapsed = $memory === null ? 0 : $now - strtotime($card['last_reviewed_at']);
         $row = [
             'id' => $id,
+            'agent' => $card['agent'] ?? null,
             'due' => $card['due_at'] <= self::timestamp($now),
             'ai_review' => self::todaySelection($card, $now),
             'recall_probability' => self::recallAt($memory, $elapsed),
@@ -338,5 +499,19 @@ final class Flashcards
     private static function timestamp(int $time): string
     {
         return gmdate(DATE_ATOM, $time);
+    }
+
+    private static function initialSchedule(int $now): array
+    {
+        return [
+            'created_at' => self::timestamp($now),
+            'due_at' => self::timestamp($now),
+            'card_version' => 1,
+            'review_count' => 0,
+            'ratings' => array_fill_keys(array_keys(self::RATINGS), 0),
+            'last_rating' => null,
+            'last_reviewed_at' => null,
+            'interval_seconds' => 0,
+        ];
     }
 }

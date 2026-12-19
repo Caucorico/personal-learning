@@ -13,7 +13,7 @@ export function Home({ state, composer }) {
                     <Chip>{modelName(state, state.agents.master.model)}</Chip>
                 </div>
                 <h2>Parler au Master</h2>
-                <Composer room="general" draftKey="home" {...composer} />
+                <Composer target="general" draftKey="home" {...composer} />
             </section>
             <Panel title="Projets en cours" side={<Link to="projects">Voir tout</Link>}>
                 {Object.entries(state.projects).slice(0, 4).map(([id, project]) =>

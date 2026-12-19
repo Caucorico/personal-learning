@@ -46,7 +46,7 @@ function Page({ page, id, lesson, search, state, openForm, composer, period, set
     case 'projects': return <Projects key={id} state={state} id={id} lesson={lesson} openForm={openForm}
         refresh={refresh} notify={composer.notify} />;
     case 'tasks': return <Tasks state={state} openForm={openForm} refresh={refresh} notify={composer.notify} />;
-    case 'revision': return <Revision key={id} state={state} initialProject={id} />;
+    case 'revision': return <Revision key={id} state={state} initialProject={id} openForm={openForm} drafts={composer.drafts} />;
     case 'rooms': return <Rooms state={state} id={id} composer={composer} openForm={openForm} />;
     case 'telegram': return <Telegram state={state} />;
     case 'agenda': return <Agenda state={state} openForm={openForm} />;

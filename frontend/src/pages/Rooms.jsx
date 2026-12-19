@@ -43,7 +43,7 @@ export function Rooms({ state, id, composer, openForm }) {
             <RoomContext state={state} roomId={roomId} modelId={state.agents[room.agent]?.model} />
             <MessageFlow state={state} messages={state.messages.filter(message => message.room === roomId)}
                 empty="Commence la conversation dans ce salon." />
-            <Composer room={roomId} draftKey={roomId} {...composer} />
+            <Composer target={roomId} draftKey={roomId} {...composer} />
         </Panel>
     </div>;
 }

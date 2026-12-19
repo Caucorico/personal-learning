@@ -3,6 +3,7 @@ import { action } from '../../api/client';
 import { statuses, taskStatuses } from '../../utils/format';
 import { localMinute, slotTimeLabel } from '../agenda/slotTime';
 import { SelectField } from '../ui';
+import { FlashcardChainFields } from './FlashcardChainFields';
 
 function Field({ name, label, value = '', type = 'text', required = true, ...attributes }) {
     return <label>{label}{type === 'textarea'
@@ -58,13 +59,66 @@ function ModelFields({ models, current }) {
     </>;
 }
 
-export function actionForm(kind, id, state, { start, slot, projectId } = {}) {
+export function actionForm(kind, id, state, { start, slot, projectId, card, chain, candidates, refreshCards } = {}) {
     const agent = state.agents[id];
     const project = state.projects[id];
     const [entity, occurrence] = id.split('|');
     const submit = (name, preset = {}) => args => action(name, { ...args, ...preset });
 
     switch (kind) {
+    case 'flashcard_chain':
+        return {
+            title: chain ? 'Modifier la chaîne' : 'Créer une chaîne de cartes',
+            deleteLabel: 'Dissoudre',
+            fields: <FlashcardChainFields cards={candidates} initialIds={chain?.card_ids ?? []} />,
+            success: chain ? 'Chaîne mise à jour.' : 'Chaîne créée.',
+            async submit({ card_ids }) {
+                await action('save_flashcard_chain', { ...(chain && { id }), card_ids: JSON.parse(card_ids) });
+                refreshCards();
+            },
+            deleteForm: chain && {
+                title: 'Dissoudre la chaîne',
+                fields: <p>Les cartes redeviendront indépendantes. Leurs contenus et leurs commentaires seront conservés.</p>,
+                danger: true,
+                submitLabel: 'Dissoudre',
+                success: 'Chaîne dissoute.',
+                async submit() {
+                    await action('delete_flashcard_chain', { id });
+                    refreshCards();
+                }
+            }
+        };
+    case 'flashcard': {
+        const projects = Object.fromEntries(Object.entries(state.projects).map(([key, item]) => [key, item.title]));
+        const agents = Object.fromEntries(Object.entries(state.agents).map(([key, item]) => [key, item.name]));
+        const assigned = Object.hasOwn(agents, card.agent);
+        const tags = card.tags.join('\n');
+        return {
+            title: 'Modifier la carte',
+            fields: <>
+                <Field name="question" label="Question" type="textarea" value={card.question} maxLength={2000} />
+                <Field name="answer" label="Réponse" type="textarea" value={card.answer} maxLength={8000} />
+                <Field name="tags" label="Tags (un par ligne)" type="textarea" value={tags} />
+                <SelectField name="project" label="Projet" options={{ '': 'Sans projet', ...projects }} defaultValue={card.project ?? ''} />
+                <SelectField name="agent" label="Assistant attribué" defaultValue={assigned ? card.agent : ''}
+                    options={assigned ? agents : { '': card.agent ? 'Assistant indisponible' : 'Attribution inconnue', ...agents }} />
+            </>,
+            emptyFields: ['project'],
+            success: 'Carte mise à jour.',
+            async submit({ question, answer, tags: updatedTags, project, agent }) {
+                const changes = {};
+                if (question !== card.question) changes.question = question;
+                if (answer !== card.answer) changes.answer = answer;
+                if (updatedTags !== tags) changes.tags = updatedTags.split('\n').map(tag => tag.trim()).filter(Boolean);
+                if ((project || null) !== card.project) changes.project = project || null;
+                if (agent && agent !== card.agent) changes.agent = agent;
+                if (Object.keys(changes).length) {
+                    await action('update_flashcard', { id, ...changes });
+                    refreshCards();
+                }
+            }
+        };
+    }
     case 'delete_project':
     case 'delete_room':
     case 'delete_agent': {

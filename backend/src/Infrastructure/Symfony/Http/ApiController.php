@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure\Symfony\Http;
 
-use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, Flashcards, Workspace};
+use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, FlashcardDiscussion, Flashcards, Workspace};
 use Atelier\Port\{Program, StateStore};
 use DomainException;
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
@@ -42,10 +42,20 @@ final class ApiController
     #[Route('/flashcards', name: 'flashcards')]
     public function flashcards(): JsonResponse
     {
+        $state = $this->store->read();
+        $now = time();
         return new JsonResponse([
-            'cards' => Flashcards::deck($this->store->read(), time()),
+            'cards' => Flashcards::deck($state, $now),
+            'chains' => Flashcards::chains($state, $now),
             'target_retention' => Flashcards::TARGET_RETENTION,
+            'archived_discussions' => FlashcardDiscussion::archived($state),
         ]);
+    }
+
+    #[Route('/flashcards/{id}/discussion', name: 'flashcard_discussion')]
+    public function flashcardDiscussion(string $id): JsonResponse
+    {
+        return new JsonResponse(FlashcardDiscussion::read($this->store->read(), $id));
     }
 
     #[Route('/events', name: 'events')]

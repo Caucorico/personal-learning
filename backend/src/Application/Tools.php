@@ -11,6 +11,11 @@ use Throwable;
 
 final class Tools
 {
+    public const CACHE_BYTES = 4_000;
+    private const CACHE_ENTRIES = 12;
+    private const CACHED_STATUS_TOOLS = ['get_context','get_usage','get_schedule','list_rooms','list_tasks','get_project',
+        'get_progress','list_models','get_flashcard_stats','list_at_risk_flashcards','list_ai_reviews_today'];
+
     // Each definition contains the description, required arguments and optional arguments.
     private const DEFINITIONS = [
         'get_context'=>['Consulter les projets, préférences et assistants.',[],[]],
@@ -78,6 +83,54 @@ final class Tools
     public static function description(string $name): ?string
     {
         return self::DEFINITIONS[$name][0] ?? null;
+    }
+
+    public function statusCache(array $s, string $agent, array $available, ?string $job = null): array
+    {
+        $traces = $s['toolTraces'] ?? [];
+        $entries = $seen = [];
+        foreach (array_reverse(array_keys($traces)) as $eventId) {
+            $event = $s['events'][$eventId - 1] ?? [];
+            $tool = $event['details']['tool'] ?? '';
+            if (($event['agent'] ?? null) !== $agent || !in_array($event['kind'] ?? '',['outil','mcp'],true)
+                || !isset($available[$tool]) || !in_array($tool,self::CACHED_STATUS_TOOLS,true)) {
+                continue;
+            }
+            $trace = $traces[$eventId];
+            $arguments = json_decode($trace['arguments'],true);
+            if (!is_array($arguments)) {
+                continue;
+            }
+            ksort($arguments);
+            $key = $tool.Engine::json((object)$arguments);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            if ($job !== null && ($event['details']['job'] ?? null) === $job) {
+                continue;
+            }
+
+            $response = $trace['response'];
+            $result = ['result_omitted'=>true];
+            try {
+                // Recheck local reads without invoking a tool or writing a new trace.
+                $changed = Engine::json($this->run($s,$agent,$tool,$arguments)) !== $response;
+                if (strlen($response) <= self::CACHE_BYTES) {
+                    $result = ['result'=>json_decode($response)];
+                }
+            } catch (DomainException) {
+                $changed = true;
+            } catch (Throwable) {
+                $changed = null;
+            }
+            $entry = ['tool'=>$tool,'arguments'=>(object)$arguments,'last_executed_at'=>$event['at'],'changed'=>$changed];
+            $entries[] = $entry + $result;
+            if (count($entries) === self::CACHE_ENTRIES) {
+                break;
+            }
+        }
+        return $entries;
     }
 
     /** A successful tool mutation and its trace commit together. A failed mutation rolls back. */

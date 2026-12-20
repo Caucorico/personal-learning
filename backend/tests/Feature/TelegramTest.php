@@ -183,6 +183,7 @@ it('sépare les historiques et renvoie la réponse directe sur son canal', funct
     expect($web)->not->toContain('Publication croisée interdite');
     expect($chat)->toContain('Réponse directe telegram')->not->toContain('Question du salon');
     expect($model->contexts['telegram']['room_id'])->toBeNull();
+    expect($model->contexts['telegram'])->not->toHaveKey('tool_cache');
     expect($model->tools['telegram'])->toContain('get_telegram_history')->not->toContain('post_to_room','get_room_history');
     expect($model->tools['web'])->not->toContain('get_telegram_history');
     expect(array_column($model->contexts['telegram']['recent_messages'], 'text'))->toBe([...$previous, 'Ma réponse']);

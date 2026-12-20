@@ -60,6 +60,8 @@ Les limites, la prise en charge des appels d’outils et les tarifs dépendent d
 
 Le service cron programme un réveil par tranche de cinq minutes. Le worker traite également les messages web, les réponses Telegram et les retours des assistants. Un réveil peut se terminer au premier appel sans publication. Le Master a accès au solde et peut consulter `get_usage`.
 
+Dans un salon web, le Master et les tuteurs reçoivent dans `tool_cache` leurs dernières consultations de statut retrouvées dans le journal, comme l’agenda, les tâches ou la sélection de révision. Le Master reçoit aussi ce cache à ses réveils. Chaque entrée indique les arguments, la date et l’heure du dernier appel réussi, son résultat s’il tient dans le contexte et si la consultation donnerait un résultat différent aujourd’hui. L’assistant peut réutiliser un résultat inchangé d’un échange précédent et demander une nouvelle lecture quand elle est utile.
+
 Le worker Symfony Messenger consomme la file `atelier` stockée dans `state.json`. Un traitement en échec est consigné dans **Activité** et le worker passe au suivant. Une exécution interrompue reste consultable dans le journal. Docker relance le conteneur si le processus s’arrête.
 
 Avant chaque appel distant, le backend réserve un montant en microdollars entiers sur le budget commun. Avec ce premier calcul conservateur, la réservation d’entrée utilise **la fenêtre complète déclarée**. La sortie utilise `max_output`. Un appel court peut donc être bloqué si ce montant dépasse le solde. L’Atelier calcule le coût estimé à partir des compteurs d’entrée et de sortie retournés par l’API. Les éventuelles remises de cache ne sont pas déduites.

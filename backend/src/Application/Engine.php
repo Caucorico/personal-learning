@@ -12,6 +12,11 @@ use Throwable;
 
 final class Engine
 {
+    private const TOOL_CACHE_INSTRUCTIONS = ' Utilise les données déjà présentes dans le contexte, notamment agenda et budget.'
+        .' Dans tool_cache, réutilise result si les arguments correspondent à ton besoin et changed vaut false.'
+        .' Si le résultat a changé, manque ou si sa fraîcheur est inconnue, consulte l’outil seulement'
+        .' si cette information est nécessaire pour répondre, décider ou agir.';
+
     /** @param Closure(string, ?string): Model $resolve */
     public function __construct(private StateStore $store, private Tools $tools, private Catalog $catalog, private Closure $resolve) {}
 
@@ -129,6 +134,8 @@ final class Engine
         $room = $onTelegram ? null : $job['room'];
         $privateThread = isset($job['tutor_room']);
         $useConversationHistory = !$onFlashcard && ($agent === 'master' || $room !== null || $privateThread);
+        $useToolCache = $useConversationHistory
+            && (($agent === 'master' && $job['kind'] === 'wake') || ($room !== null && $job['kind'] === 'user'));
         $historyTool = $onTelegram ? 'get_telegram_history' : 'get_room_history';
         $history = $completedTools = [];
         $activeModel = null;
@@ -154,6 +161,10 @@ final class Engine
                 $context['outils_déjà_exécutés'] = $completedTools;
                 $history = [['role'=>'user','content'=>$useConversationHistory ? '' : self::json($context)]];
                 $activeModel = $modelId;
+            }
+            if ($useToolCache) {
+                $context['tool_cache'] = $this->tools->statusCache($s,$agent,$available,$id);
+                $system .= self::TOOL_CACHE_INSTRUCTIONS;
             }
             if ($useConversationHistory) {
                 $history = self::fitConversationHistory($context,$system,$history,$definitions,$cfg);
@@ -295,10 +306,12 @@ final class Engine
 
         $available = $this->availableTools($agent,!empty($assistant['mission_agent']),false,false);
         $definitions = array_values($available);
-        $system = self::instructions($agent,$assistant,isset($available['get_room_history']) ? 'get_room_history' : null,false);
+        $system = self::instructions($agent,$assistant,isset($available['get_room_history']) ? 'get_room_history' : null,false)
+            .self::TOOL_CACHE_INSTRUCTIONS;
         $context = $this->context($s, ['agent'=>$agent,'room'=>$roomId,'mission'=>$room['mission'] ?? null,
             'origin'=>'web','kind'=>'user','text'=>''], true);
         $context['outils_déjà_exécutés'] = [];
+        $context['tool_cache'] = $this->tools->statusCache($s,$agent,$available);
         $history = self::fitConversationHistory($context,$system,[['role'=>'user','content'=>'']],$definitions,$cfg);
         return self::measure($model,$cfg,$system,$history,$definitions) + ['preview'=>true];
     }
@@ -367,10 +380,18 @@ final class Engine
     private static function fitConversationHistory(array $context, string $system, array $history, array $definitions, array $cfg): array
     {
         $messages = $context['recent_messages'];
+        $cache = $context['tool_cache'] ?? [];
+        if ($cache !== []) {
+            $context['tool_cache'] = [];
+        }
         $context['recent_messages'] = [];
         $context['room_history_omitted'] = count($messages);
         $history[0]['content'] = self::json($context);
         $remaining = 3*($cfg['context']-$cfg['output']) - strlen(self::json([$system,$history,$definitions]));
+        if ($cache !== []) {
+            $context['tool_cache'] = self::fitToolCache($cache,min(Tools::CACHE_BYTES,max(0,intdiv($remaining,4))));
+            $remaining -= strlen(self::json(self::json($context['tool_cache'])))-4;
+        }
         $start = count($messages);
         while ($start > 0) {
             // The context is itself a JSON string inside the request history, so count its escaped size.
@@ -385,6 +406,25 @@ final class Engine
         $context['room_history_omitted'] = $start;
         $history[0]['content'] = self::json($context);
         return $history;
+    }
+
+    private static function fitToolCache(array $entries, int $remaining): array
+    {
+        $cache = [];
+        foreach ($entries as $entry) {
+            $separator = $cache === [] ? 0 : 1;
+            $size = strlen(self::json(self::json($entry)))-2+$separator;
+            if ($size > $remaining && array_key_exists('result',$entry)) {
+                unset($entry['result']);
+                $entry['result_omitted'] = true;
+                $size = strlen(self::json(self::json($entry)))-2+$separator;
+            }
+            if ($size <= $remaining) {
+                $cache[] = $entry;
+                $remaining -= $size;
+            }
+        }
+        return $cache;
     }
 
     private static function measure(string $model, array $cfg, string $system, array $history, array $definitions): array

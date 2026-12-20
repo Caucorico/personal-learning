@@ -4,10 +4,10 @@ declare(strict_types=1);
 use Atelier\Application\{Catalog, Engine, Workspace};
 use Atelier\Port\Model;
 
-it('charge l’historique de l’assistant et mesure le contexte indépendamment pour chaque salon', function (int $window, bool $isMaster) {
+it('charge les messages récents des salons attribués et mesure chaque conversation', function (int $window, bool $isMaster) {
     $catalog = new Catalog(json_encode([['provider'=>'openai','model'=>'room-fixture','context'=>$window,'max_output'=>100,
         'input_usd_per_million'=>'1','output_usd_per_million'=>'2']], JSON_THROW_ON_ERROR));
-    [$agent,$room,$otherRoom,$unassignedRoom,$olderMessages] = $this->app->store->change(static function (&$s) use ($isMaster) {
+    [$agent,$room,$otherRoom,$unassignedRoom,$messages] = $this->app->store->change(static function (&$s) use ($isMaster) {
         $tutor = Workspace::agent($s,'Léa','Accompagner les révisions');
         $agent = $isMaster ? 'master' : $tutor;
         $s['agents'][$agent]['model'] = 'openai/room-fixture';
@@ -15,19 +15,23 @@ it('charge l’historique de l’assistant et mesure le contexte indépendamment
         $room = Workspace::id();
         $otherRoom = Workspace::id();
         $unassignedRoom = Workspace::id();
+        $deletedRoom = Workspace::id();
         $s['rooms'][$room] = ['name'=>'Révisions','agent'=>$agent,'project'=>null];
         $s['rooms'][$otherRoom] = ['name'=>'Autre sujet','agent'=>$agent,'project'=>null];
         $s['rooms'][$unassignedRoom] = ['name'=>'Salon séparé','agent'=>$isMaster ? $tutor : 'master','project'=>null];
+        $s['rooms'][$deletedRoom] = ['name'=>'Salon supprimé','agent'=>$agent,'project'=>null];
         $messages = [];
         for ($i=1; $i<=24; ++$i) {
             $text = "Message $i ".str_repeat('Électronique "et mesures". ', 40);
-            Workspace::message($s,$room,$agent,$text);
-            $messages[] = trim($text);
+            $source = $i % 2 === 0 ? $otherRoom : $room;
+            $messages[] = ['id'=>Workspace::message($s,$source,$agent,$text),'room'=>$source];
         }
-        Workspace::message($s,$otherRoom,$agent,'Texte de l’autre salon');
         Workspace::message($s,$unassignedRoom,$s['rooms'][$unassignedRoom]['agent'],'Texte du salon séparé');
+        Workspace::message($s,$deletedRoom,$agent,'Texte du salon supprimé');
+        Workspace::delete($s,'rooms',$deletedRoom);
         Workspace::message($s,null,'master','Texte Telegram');
-        Workspace::message($s,$room,'user','Reprenons les mesures.');
+        $messages[] = ['id'=>Workspace::message($s,$otherRoom,$agent,'Texte de l’autre salon'),'room'=>$otherRoom];
+        $messages[] = ['id'=>Workspace::message($s,$room,'user','Reprenons les mesures.'),'room'=>$room];
         return [$agent,$room,$otherRoom,$unassignedRoom,$messages];
     });
 
@@ -54,24 +58,28 @@ it('charge l’historique de l’assistant et mesure le contexte indépendamment
     expect($engine->next())->toBeTrue();
 
     $request = $model->requests[0];
-    $roomMessages = [...$olderMessages,'Reprenons les mesures.'];
-    $messages = array_column($request['data']['recent_messages'],'text');
+    $recent = array_map(static fn(array $m) => ['id'=>$m['id'],'room'=>$m['room']],$request['data']['recent_messages']);
     $omitted = $request['data']['room_history_omitted'];
-    expect($messages)->toBe(array_slice($roomMessages,$omitted))
-        ->not->toContain('Texte de l’autre salon','Texte du salon séparé','Texte Telegram');
+    expect($request['data']['room_id'])->toBe($room);
+    expect($recent)->toBe(array_slice($messages,$omitted));
+    expect(array_column($recent,'room'))->toContain($room,$otherRoom);
     if ($window === 50000) {
         expect($omitted)->toBe(0);
     } else {
         expect($omitted)->toBeGreaterThan(0);
-        $before = $request['data']['recent_messages'][0]['id'] ?? null;
-        $earlier = [];
-        do {
-            $arguments = $before === null ? ['room_id'=>$room] : ['room_id'=>$room,'before'=>$before];
-            $page = $this->tool('get_room_history',$arguments,$agent);
-            array_unshift($earlier,...array_column($page['messages'],'text'));
-            $before = $page['next_before'];
-        } while ($before !== null);
-        expect($earlier)->toBe(array_slice($roomMessages,0,$omitted));
+        $older = array_slice($messages,0,$omitted);
+        foreach ([$room,$otherRoom] as $source) {
+            $sameRoom = static fn(array $m): bool => $m['room'] === $source;
+            $before = array_column(array_filter($recent,$sameRoom),'id')[0] ?? null;
+            $earlier = [];
+            do {
+                $arguments = $before === null ? ['room_id'=>$source] : ['room_id'=>$source,'before'=>$before];
+                $page = $this->tool('get_room_history',$arguments,$agent);
+                array_unshift($earlier,...array_column($page['messages'],'id'));
+                $before = $page['next_before'];
+            } while ($before !== null);
+            expect($earlier)->toBe(array_column(array_filter($older,$sameRoom),'id'));
+        }
     }
 
     $s = $this->app->store->read();
@@ -97,9 +105,10 @@ it('charge l’historique de l’assistant et mesure le contexte indépendamment
         $wakeMessages = array_column($wake['recent_messages'],'text');
         expect($wake['room_id'])->toBeNull();
         expect($wakeMessages)->toContain('Reprenons les mesures.','Texte de l’autre salon')
-            ->not->toContain('Texte du salon séparé','Texte Telegram');
+            ->not->toContain('Texte du salon séparé','Texte du salon supprimé','Texte Telegram');
         if ($window === 50000) {
-            expect(array_slice($wakeMessages,0,count($olderMessages)))->toBe($olderMessages);
+            $wakeIds = array_column($wake['recent_messages'],'id');
+            expect(array_slice($wakeIds,0,count($messages)))->toBe(array_column($messages,'id'));
         }
     }
 })->with([

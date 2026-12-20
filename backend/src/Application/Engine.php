@@ -335,7 +335,11 @@ final class Engine
         }
         if ($historyTool !== null) {
             $role .= ' Si room_history_omitted indique des messages plus anciens, tu peux les lire avec '.$historyTool.'.'
-                .($historyTool === 'get_room_history' ? ' Indique le room_id du salon attribué que tu veux consulter.' : '')
+                .($historyTool === 'get_room_history'
+                    ? ' Le champ room de chaque message dans recent_messages indique son salon.'
+                        .' Dans le contexte, room_id indique le salon de l’échange en cours quand il est renseigné.'
+                        .' Dans get_room_history, indique le room_id du salon que tu veux consulter.'
+                    : '')
                 .' Utilise comme before l’identifiant du plus ancien message de cette conversation dans recent_messages,'
                 .' ou omets before si aucun de ses messages ne figure dans le contexte. Suis ensuite next_before.';
         }
@@ -408,12 +412,9 @@ final class Engine
         $onTelegram = ($job['origin'] ?? null) === 'telegram';
         $room = $onTelegram ? null : ($job['room'] ?? ($agent !== 'master' ? ($job['tutor_room'] ?? null) : null));
         $rooms = Workspace::active($s['rooms']);
-        $recent = match (true) {
-            $onTelegram => Workspace::telegramMessages($s),
-            $room !== null => Workspace::roomMessages($s,$room),
-            default => array_filter($s['messages'], static fn($m) =>
-                $m['channel'] === 'web' && ($rooms[$m['room']]['agent'] ?? '') === $agent),
-        };
+        $recent = $onTelegram ? Workspace::telegramMessages($s)
+            : array_filter($s['messages'], static fn($m) =>
+                $m['channel'] === 'web' && ($rooms[$m['room']]['agent'] ?? '') === $agent);
         if ($useConversationHistory) {
             foreach ($recent as $messageId=>&$message) {
                 $message['id'] = (string) $messageId;

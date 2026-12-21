@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use Atelier\Application\{Budget, Workspace};
+use Atelier\Application\{Budget, Prompts, Workspace};
 use Tests\Support\HttpServer;
 
 beforeEach(function () {
@@ -109,6 +109,77 @@ it('restitue le prompt et la réponse de chaque tour du simulateur', function ()
     expect($prompt['messages'])->toHaveCount(2);
     expect($prompt['messages'][1]['id'])->toBe('agenda');
     expect($reply['text'])->toBe($state['messages'][1]['text']);
+});
+
+it('sépare les prompts en texte intégral et leurs historiques par assistant et par situation', function () {
+    $path = '/api/prompts';
+    $assistant = $this->http->action('agent', ['name'=>'Hébreu','role'=>'Enseigner l’hébreu'])['result'];
+    $room = $this->http->action('room', ['agent'=>$assistant,'name'=>'Hébreu'])['result'];
+    $this->app->store->change(static function (&$state) {
+        for ($i=0; $i<7; ++$i) {
+            Workspace::agent($state,'Assistant '.$i,'Aider');
+        }
+    });
+    expect($this->http->request($path, authenticate: false)['status'])->toBe(401)
+        ->and($this->http->json($path))->toMatchArray(['page'=>1,'pages'=>2,'total'=>9])
+        ->and(array_column($this->http->json($path)['items'], 'id'))->toContain('master', $assistant)
+        ->and($this->http->json($path.'?page=2')['items'])->toHaveCount(1);
+
+    $chat = $path.'/master/chat';
+    $wake = $path.'/master/wake';
+    $tutor = $path.'/'.$assistant.'/chat';
+    $initial = $this->http->json($chat.'/1');
+    $assistantIndex = $this->http->json($path.'/'.$assistant);
+    expect($assistantIndex['situations'])->toHaveKey('chat')->not->toHaveKey('wake')
+        ->and($this->http->json($path.'/master')['situations'])->toHaveKeys(['chat','wake','telegram','flashcard','private_thread','mission_message','mission_result'])
+        ->and($initial['text'])->toContain('Tu accompagnes l’utilisateur', 'get_room_history', 'Dans tool_cache');
+
+    $run = function (string $agent, string $situation, int $version) {
+        expect($this->http->console('atelier:work', '--once'))->toBe(0);
+        $call = $this->http->json('/api/events?kind=ia')['items'][0];
+        expect($call['agent'])->toBe($agent)
+            ->and($call['details'])->toMatchArray(['prompt_situation'=>$situation,'prompt_version'=>$version]);
+        $trace = $this->http->json('/api/events/'.$call['id'].'/trace');
+        return json_decode($trace['request'], true, 512, JSON_THROW_ON_ERROR)['system'];
+    };
+    $send = fn(string $id) => $this->http->action('message', ['room'=>$id,'text'=>'Consulter mon agenda']);
+    $save = fn(string $agent, string $situation, string $text) =>
+        $this->http->action('save_prompt', compact('agent','situation','text'));
+
+    $send('general');
+    expect($run('master','chat',1))->toBe($initial['text']);
+    $text = "Mon chat.\nLes caractères {{#master}} sont du texte.";
+    expect($save('master','chat',$text)['result'])->toBe(2)
+        ->and($save('master','chat',$text)['result'])->toBe(2)
+        ->and($save('master','wake','Réveil personnalisé')['result'])->toBe(2)
+        ->and($save($assistant,'chat','Chat Hébreu')['result'])->toBe(2)
+        ->and($this->http->json($chat.'/2')['text'])->toBe($text)
+        ->and($this->http->json($wake.'/2')['text'])->toBe('Réveil personnalisé')
+        ->and($this->http->json($tutor.'/2')['text'])->toBe('Chat Hébreu')
+        ->and($this->http->json('/api/rooms/general/context')['context'])->toMatchArray(['preview'=>true,'prompt_version'=>2])
+        ->and($save($assistant,'wake','Situation invalide'))->toHaveKey('error');
+
+    $send('general');
+    expect($run('master','chat',2))->toBe($text);
+    $this->http->console('atelier:wake');
+    expect($run('master','wake',2))->toBe('Réveil personnalisé');
+    $send($room);
+    expect($run($assistant,'chat',2))->toBe('Chat Hébreu');
+
+    $this->app->store->change(static function (&$state) {
+        for ($i=3; $i<=10; ++$i) {
+            Prompts::save($state, 'master', 'chat', 'Exemple '.$i);
+        }
+    });
+    $scope = ['agent'=>'master','situation'=>'chat'];
+    $index = $path.'/master?situation=chat';
+    expect($this->http->json($index))->toMatchArray(['active_id'=>10,'page'=>1,'pages'=>2,'total'=>10])
+        ->and(array_column($this->http->json($index.'&page=2')['items'], 'id'))->toBe([2,1])
+        ->and($this->http->action('activate_prompt', $scope + ['id'=>1])['result'])->toBe(1)
+        ->and($this->http->json($path.'/master?situation=wake'))->toMatchArray(['active_id'=>2,'total'=>2])
+        ->and($this->http->json($path.'/'.$assistant.'?situation=chat'))->toMatchArray(['active_id'=>2,'total'=>2]);
+    $send('general');
+    expect($run('master','chat',1))->toBe($initial['text']);
 });
 
 it('exécute le réveil silencieux du cron et expose son appel dans la consommation', function () {

@@ -64,6 +64,11 @@ function EventRow({ event, state, onToggle }) {
     const title = event.kind === 'ia'
         ? [decisions || triggerLabel(details.trigger), details.round && 'Tour ' + details.round, modelName(state, details.model)].filter(Boolean).join(' · ') || event.text
         : event.text;
+    const promptUrl = details.prompt_version && details.prompt_situation && (state.agents[event.agent] || state.mission_agents[event.agent])
+        ? 'prompts/' + encodeURIComponent(event.agent) + '?' + new URLSearchParams({
+            situation: details.prompt_situation, version: details.prompt_version
+        })
+        : null;
 
     return <details className="journal-entry" onToggle={change => {
         if (change.target !== change.currentTarget) return;
@@ -83,7 +88,10 @@ function EventRow({ event, state, onToggle }) {
             {event.kind === 'ia' ? 'Le prompt et la réponse de cet ancien appel n’ont pas été enregistrés.'
                 : 'Arguments et réponse non enregistrés pour cet appel.'}
         </p>}
-        {details.job && <Link to={'activity?job=' + encodeURIComponent(details.job)}>Voir toute l’exécution</Link>}
+        {(details.job || promptUrl) && <div className="toolbar">
+            {details.job && <Link to={'activity?job=' + encodeURIComponent(details.job)}>Voir toute l’exécution</Link>}
+            {promptUrl && <Link to={promptUrl}>Voir la version du prompt</Link>}
+        </div>}
     </details>;
 }
 

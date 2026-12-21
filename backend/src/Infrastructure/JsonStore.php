@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure;
 
-use Atelier\Application\Workspace;
+use Atelier\Application\{Prompts, Workspace};
 use Atelier\Port\StateStore;
 use RuntimeException;
 
@@ -83,10 +83,12 @@ final class JsonStore implements StateStore
             $state = $raw === null ? $this->initial : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             $previous = $state;
             Workspace::restoreMessageChannels($state);
+            Prompts::restore($state);
             if ($operation === null) {
                 return $state;
             }
             $result = $operation($state);
+            Prompts::restore($state);
             if ($raw !== null && $state === $previous) {
                 return $result;
             }

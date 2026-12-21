@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Atelier\Infrastructure\Symfony\Http;
 
-use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, FlashcardDiscussion, Flashcards, Workspace};
+use Atelier\Application\{Agenda, ConsoleView, DecisionTimeline, Engine, FlashcardDiscussion, Flashcards, Prompts, Workspace};
 use Atelier\Port\{Program, StateStore};
 use DomainException;
 use Symfony\Component\HttpFoundation\{JsonResponse, Request};
@@ -20,6 +20,25 @@ final class ApiController
     public function state(Request $request): JsonResponse
     {
         return new JsonResponse($this->view->snapshot($this->store->read(), $request->query->get('events') === 'preview' ? 4 : 200));
+    }
+
+    #[Route('/prompts', name: 'prompts')]
+    public function prompts(Request $request): JsonResponse
+    {
+        return new JsonResponse(Prompts::agents($this->store->read(), $request->query->all()['page'] ?? 1));
+    }
+
+    #[Route('/prompts/{agent}', name: 'assistant_prompts')]
+    public function assistantPrompts(Request $request, string $agent): JsonResponse
+    {
+        return new JsonResponse(Prompts::index($this->store->read(), $agent,
+            $request->query->get('situation'), $request->query->all()['page'] ?? 1));
+    }
+
+    #[Route('/prompts/{agent}/{situation}/{id}', name: 'prompt_version', requirements: ['id' => '[1-9][0-9]*'])]
+    public function promptVersion(string $agent, string $situation, string $id): JsonResponse
+    {
+        return new JsonResponse(Prompts::version($this->store->read(), $agent, $situation, (int) $id));
     }
 
     #[Route('/rooms/{room}/context', name: 'room_context')]

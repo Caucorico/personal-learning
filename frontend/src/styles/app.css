@@ -103,6 +103,7 @@ button.secondary.danger {
   display:flex;
   flex-direction:column;
   padding:34px 18px 22px;
+  overflow-y:auto;
 }
 
 .brand {
@@ -332,6 +333,54 @@ p+p {
 
 .settings-check input {
   width: auto;
+}
+
+.prompt-layout {
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) minmax(265px, .39fr);
+  gap:16px;
+  align-items:start;
+}
+
+.prompt-text {
+  font: .9rem/1.55 ui-monospace, monospace;
+  min-height:12rem;
+  margin-bottom:8px;
+}
+
+.prompt-version-status,.prompt-versions a {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.prompt-versions {
+  padding:0;
+  margin:0;
+  list-style:none;
+}
+
+.prompt-versions a {
+  justify-content:space-between;
+  padding:9px 10px;
+  border-bottom:1px solid var(--line);
+  text-decoration:none;
+}
+
+.prompt-versions a:hover,.prompt-versions a[aria-current] {
+  background:#edf0e7;
+  border-radius:7px;
+}
+
+.prompt-versions time,.prompt-versions small {
+  display:block;
+  color:var(--muted);
+  font-size:.84rem;
+}
+
+.prompt-pager {
+  flex-wrap:wrap;
 }
 
 .room-context {
@@ -965,6 +1014,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
     padding:24px 10px;
   }
   .grid {
+    grid-template-columns:1fr;
+  }
+  .prompt-layout {
     grid-template-columns:1fr;
   }
   .rooms {

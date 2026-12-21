@@ -169,6 +169,9 @@ final class ConsoleView
             $job = $s['jobs'][$details['job'] ?? ''] ?? null;
             if ($job !== null) {
                 $details += ['trigger'=>$job['kind'],'channel'=>$job['origin'] ?? null];
+                if (isset($details['prompt_version'])) {
+                    $details['prompt_situation'] ??= Prompts::situation($job);
+                }
             }
             $tool = $details['tool'] ?? (in_array($event['kind'],['outil','mcp'],true) ? $event['text'] : null);
             if ($tool !== null) {
@@ -262,6 +265,10 @@ final class ConsoleView
                 return Flashcards::review($s,$a,time());
             case 'comment_flashcard':
                 return FlashcardDiscussion::send($s,$a);
+            case 'save_prompt':
+                return Prompts::save($s,$a['agent'] ?? '',$a['situation'] ?? '',$a['text'] ?? null);
+            case 'activate_prompt':
+                return Prompts::activate($s,$a['agent'] ?? '',$a['situation'] ?? '',$a['id'] ?? null);
             case 'message':
                 $room = (string)($a['room'] ?? '');
                 Workspace::activeItem($s['rooms'],$room);
